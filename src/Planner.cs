@@ -18,6 +18,9 @@ namespace Shixu
         public readonly Grid Page;
         DateTime day = DateTime.Today;
         string view = "day";
+        string selectedCategory = "";
+        string searchQuery = "";
+        bool updatingFilter;
         static readonly CultureInfo Zh = CultureInfo.GetCultureInfo("zh-CN");
         static readonly List<Window> ActiveToasts = new List<Window>();
         readonly DispatcherTimer timer = new DispatcherTimer();
@@ -50,6 +53,18 @@ namespace Shixu
             Find<Button>("Today").Click += delegate { Pick("day", DateTime.Today); };
             Find<Button>("Add").Click += delegate { Edit(null); };
             Find<Button>("EmptyAdd").Click += delegate { Edit(null); };
+            Find<ComboBox>("CategoryFilter").SelectionChanged += delegate
+            {
+                if (updatingFilter) return;
+                var filter = Find<ComboBox>("CategoryFilter");
+                selectedCategory = filter.SelectedIndex <= 0 ? "" : Convert.ToString(filter.SelectedItem);
+                Paint(false);
+            };
+            Find<TextBox>("SearchInput").TextChanged += delegate
+            {
+                searchQuery = Find<TextBox>("SearchInput").Text ?? "";
+                Paint(false);
+            };
             Find<Button>("Float").Click += delegate
             {
                 if (desk == null)
@@ -79,9 +94,32 @@ namespace Shixu
             Pick("day", day.AddDays(days));
         }
         void Pick(string nextView, DateTime nextDay) { view = nextView; day = nextDay.Date; Paint(); }
+        void SyncCategoryFilter()
+        {
+            var filter = Find<ComboBox>("CategoryFilter");
+            var categories = agenda.Categories.ToList();
+            updatingFilter = true;
+            try
+            {
+                filter.Items.Clear();
+                filter.Items.Add("全部分类");
+                foreach (var c in categories) filter.Items.Add(c);
+                if (String.IsNullOrEmpty(selectedCategory) || !categories.Contains(selectedCategory))
+                {
+                    selectedCategory = "";
+                    filter.SelectedIndex = 0;
+                }
+                else
+                {
+                    filter.SelectedItem = selectedCategory;
+                }
+            }
+            finally { updatingFilter = false; }
+        }
         void Paint() { Paint(true); }
         void Paint(bool syncDesk)
         {
+            SyncCategoryFilter();
             bool daily = view == "day";
             Find<TextBlock>("Heading").Text = daily ? day.ToString("M月d日 dddd", Zh) : view == "pending" ? "全部待办" : "已完成";
             Find<TextBlock>("MonthLabel").Text = daily ? day.ToString("yyyy 年 MM 月", Zh) : "我的日程簿";
@@ -89,8 +127,15 @@ namespace Shixu
             Find<Button>("DayView").Background = Color(daily ? "#29485E" : "Transparent");
             Find<Button>("PendingView").Background = Color(view == "pending" ? "#29485E" : "Transparent");
             Find<Button>("DoneView").Background = Color(view == "done" ? "#29485E" : "Transparent");
-            var all = agenda.Items.ToList();
-            var history = agenda.Completions.ToList();
+            string activeCat = String.IsNullOrEmpty(selectedCategory) ? null : selectedCategory;
+            string query = searchQuery.Trim();
+            var all = agenda.Search(query, activeCat).ToList();
+            var history = agenda.Completions.Where(c =>
+                (activeCat == null || String.Equals(c.Category, activeCat, StringComparison.Ordinal)) &&
+                (query.Length == 0
+                    || c.Title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || (c.Category != null && c.Category.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)))
+                .ToList();
             if (daily)
             {
                 var start = day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
@@ -139,9 +184,29 @@ namespace Shixu
             foreach (var e in shown) rows.Children.Add(Row(e, daily));
             foreach (var record in shownHistory) rows.Children.Add(HistoryRow(record, daily));
             Find<StackPanel>("Empty").Visibility = totalCount == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Find<TextBlock>("EmptyText").Text = daily ? "这一天还没有安排" : view == "done" ? "还没有完成记录" : "没有待办日程";
+            Find<TextBlock>("EmptyText").Text = query.Length > 0 || activeCat != null
+                ? "当前筛选条件下没有日程"
+                : daily ? "这一天还没有安排" : view == "done" ? "还没有完成记录" : "没有待办日程";
             Find<Button>("EmptyAdd").Visibility = view == "done" ? Visibility.Collapsed : Visibility.Visible;
             if (syncDesk && desk != null) desk.Refresh();
+        }
+        static string FormatStatus(Entry e)
+        {
+            var parts = new List<string>();
+            if (e.EffectiveCategory != Entry.DefaultCategory) parts.Add(e.EffectiveCategory);
+            if (e.IsRecurring)
+            {
+                string desc = e.Recurrence.Describe();
+                if (e.Recurrence.IsLunar)
+                {
+                    string lunar = RecurrenceCalculator.FormatLunarDate(e.At);
+                    if (!String.IsNullOrEmpty(lunar)) desc += " (" + lunar + ")";
+                }
+                parts.Add(desc);
+            }
+            if (e.HasOccurrenceOverride) parts.Add("本次已改期");
+            parts.Add(e.Completed ? "已完成" : !e.Reminder ? "无提醒" : e.Notified ? "已提醒" : "到点提醒");
+            return String.Join("  ·  ", parts);
         }
         FrameworkElement Row(Entry e, bool daily)
         {
@@ -167,9 +232,7 @@ namespace Shixu
             var title = Text(e.Title, 16, e.Completed ? "#54697B" : "#172D40");
             if (e.Completed) title.TextDecorations = TextDecorations.Strikethrough;
             title.TextTrimming = TextTrimming.CharacterEllipsis; details.Children.Add(title);
-            string status = e.Completed ? "已完成" : !e.Reminder ? "无提醒" : e.Notified ? "已提醒" : "到点提醒";
-            if (e.IsRecurring) status = e.Recurrence.Describe() + "  ·  " + status;
-            details.Children.Add(Text(status, 12, "#526D80"));
+            details.Children.Add(Text(FormatStatus(e), 12, "#526D80"));
             var edit = new Button { Content = details, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 5, 8, 5), ToolTip = "编辑日程" };
             edit.Click += delegate { Edit(e); }; AutomationProperties.SetName(edit, "编辑 " + e.Title);
             Grid.SetColumn(edit, 2); grid.Children.Add(edit);
@@ -199,7 +262,10 @@ namespace Shixu
             title.TextDecorations = TextDecorations.Strikethrough;
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             details.Children.Add(title);
-            details.Children.Add(Text("周期已完成  ·  完成于 " + record.CompletedAt.ToString("MM/dd HH:mm"), 12, "#526D80"));
+            string meta = "周期已完成  ·  完成于 " + record.CompletedAt.ToString("MM/dd HH:mm");
+            if (!String.IsNullOrWhiteSpace(record.Category) && record.Category != Entry.DefaultCategory)
+                meta = record.Category + "  ·  " + meta;
+            details.Children.Add(Text(meta, 12, "#526D80"));
             Grid.SetColumn(details, 2); grid.Children.Add(details);
             return new Border { Child = grid, BorderBrush = Color("#DFE7EE"), BorderThickness = new Thickness(0, 0, 0, 1) };
         }
@@ -282,7 +348,7 @@ namespace Shixu
                 Title = existing == null ? "新建日程" : "编辑日程",
                 Owner = this,
                 Content = editor,
-                Width = 400,
+                Width = 420,
                 SizeToContent = SizeToContent.Height,
                 ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -290,6 +356,7 @@ namespace Shixu
             };
             ((TextBlock)editor.FindName("FormHeading")).Text = dlg.Title;
             var name = (TextBox)editor.FindName("TitleInput");
+            var categoryBox = (ComboBox)editor.FindName("CategoryInput");
             var date = (DatePicker)editor.FindName("DateInput");
             var time = (TextBox)editor.FindName("TimeInput");
             var remind = (CheckBox)editor.FindName("RemindInput");
@@ -298,48 +365,96 @@ namespace Shixu
             var fields = (Grid)editor.FindName("ScheduleFields");
             var repeatFields = (Grid)editor.FindName("RepeatFields");
             var repeat = (ComboBox)editor.FindName("RepeatInput");
+            var calendarBox = (ComboBox)editor.FindName("CalendarInput");
             var intervalBox = (TextBox)editor.FindName("IntervalInput");
+            var occurrenceOnly = (CheckBox)editor.FindName("OccurrenceOnlyInput");
+            var deleteButton = (Button)editor.FindName("DeleteButton");
+
             Action syncEnabled = delegate
             {
-                bool scheduled = schedule.IsChecked == true;
-                fields.IsEnabled = remind.IsEnabled = repeatFields.IsEnabled = scheduled;
-                intervalBox.IsEnabled = scheduled && repeat.SelectedIndex > 0;
+                bool onlyOnce = occurrenceOnly.Visibility == Visibility.Visible && occurrenceOnly.IsChecked == true;
+                bool scheduled = onlyOnce || schedule.IsChecked == true;
+                name.IsEnabled = categoryBox.IsEnabled = schedule.IsEnabled = !onlyOnce;
+                fields.IsEnabled = scheduled;
+                remind.IsEnabled = !onlyOnce && scheduled;
+                repeatFields.IsEnabled = !onlyOnce && scheduled;
+                bool isMonthlyOrYearly = repeat.SelectedIndex == (int)RecurrenceFrequency.Monthly
+                    || repeat.SelectedIndex == (int)RecurrenceFrequency.Yearly;
+                calendarBox.IsEnabled = !onlyOnce && scheduled && isMonthlyOrYearly;
+                if (!isMonthlyOrYearly) calendarBox.SelectedIndex = 0;
+                intervalBox.IsEnabled = !onlyOnce && scheduled && repeat.SelectedIndex > 0;
             };
+
             schedule.IsChecked = existing == null || !existing.Unscheduled;
             repeat.SelectedIndex = existing != null && existing.IsRecurring ? (int)existing.Recurrence.Frequency : 0;
+            calendarBox.SelectedIndex = existing != null && existing.IsRecurring && existing.Recurrence.IsLunar ? 1 : 0;
             intervalBox.Text = existing != null && existing.IsRecurring ? existing.Recurrence.NormalizedInterval.ToString(CultureInfo.InvariantCulture) : "1";
+            categoryBox.Text = existing != null ? existing.EffectiveCategory : (String.IsNullOrEmpty(selectedCategory) ? Entry.DefaultCategory : selectedCategory);
+            if (existing != null && existing.IsRecurring) occurrenceOnly.Visibility = Visibility.Visible;
+            if (existing != null) deleteButton.Visibility = Visibility.Visible;
             syncEnabled();
             schedule.Click += delegate { syncEnabled(); };
             repeat.SelectionChanged += delegate { syncEnabled(); };
+            occurrenceOnly.Click += delegate { syncEnabled(); };
+
             var at = existing != null && !existing.Unscheduled ? existing.At : (view == "day" ? day : DateTime.Today).Add(DateTime.Now.AddMinutes(10).TimeOfDay);
             if ((existing == null || existing.Unscheduled) && at.Date == DateTime.Today && at < DateTime.Now) at = at.AddDays(1);
             name.Text = existing != null ? existing.Title : ""; date.SelectedDate = at.Date; time.Text = at.ToString("HH:mm");
             remind.IsChecked = existing == null || existing.Reminder;
             DateTime saved = at;
+            bool deleted = false;
+
+            deleteButton.Click += delegate
+            {
+                try
+                {
+                    agenda.Delete(existing.Id);
+                    deleted = true;
+                    dlg.DialogResult = true;
+                }
+                catch (Exception ex) { error.Text = ex.Message; }
+            };
+
             ((Button)editor.FindName("SaveButton")).Click += delegate
             {
                 DateTime clock = at;
-                bool scheduled = schedule.IsChecked == true;
+                bool onlyOnce = occurrenceOnly.Visibility == Visibility.Visible && occurrenceOnly.IsChecked == true;
+                bool scheduled = onlyOnce || schedule.IsChecked == true;
                 if (scheduled && (!DateTime.TryParseExact(time.Text.Trim(), new[] { "H:mm", "HH:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out clock) || !date.SelectedDate.HasValue))
                 { error.Text = "请选择日期，并按 09:30 的格式输入时间。"; return; }
-                RecurrenceRule rule = null;
-                if (scheduled && repeat.SelectedIndex > 0)
-                {
-                    int interval;
-                    if (!Int32.TryParse(intervalBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out interval) || interval < 1 || interval > 366)
-                    { error.Text = "重复间隔请输入 1 至 366 之间的整数。"; return; }
-                    rule = new RecurrenceRule { Frequency = (RecurrenceFrequency)repeat.SelectedIndex, Interval = interval };
-                }
                 try
                 {
                     saved = (date.SelectedDate ?? DateTime.Today).Date.Add(clock.TimeOfDay);
-                    agenda.Save(existing == null ? null : existing.Id, name.Text, saved, remind.IsChecked == true, !scheduled, rule);
+                    if (onlyOnce)
+                    {
+                        agenda.RescheduleOccurrence(existing.Id, saved);
+                        dlg.DialogResult = true;
+                        return;
+                    }
+                    RecurrenceRule rule = null;
+                    if (scheduled && repeat.SelectedIndex > 0)
+                    {
+                        int interval;
+                        if (!Int32.TryParse(intervalBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out interval) || interval < 1 || interval > 366)
+                        { error.Text = "重复间隔请输入 1 至 366 之间的整数。"; return; }
+                        rule = new RecurrenceRule
+                        {
+                            Frequency = (RecurrenceFrequency)repeat.SelectedIndex,
+                            Interval = interval,
+                            Calendar = calendarBox.SelectedIndex == 1 ? "Lunar" : "Gregorian"
+                        };
+                    }
+                    agenda.Save(existing == null ? null : existing.Id, name.Text, saved, remind.IsChecked == true, !scheduled, rule, categoryBox.Text);
                     dlg.DialogResult = true;
                 }
                 catch (Exception ex) { error.Text = ex.Message; }
             };
             dlg.Loaded += delegate { name.Focus(); };
-            if (dlg.ShowDialog() == true) Pick(schedule.IsChecked == true ? "day" : existing != null && existing.Completed ? "done" : "pending", saved);
+            if (dlg.ShowDialog() == true)
+            {
+                if (deleted) Paint();
+                else Pick((occurrenceOnly.IsChecked == true || schedule.IsChecked == true) ? "day" : existing != null && existing.Completed ? "done" : "pending", saved);
+            }
         }
     }
 }

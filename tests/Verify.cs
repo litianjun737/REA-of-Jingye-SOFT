@@ -136,10 +136,33 @@ class Verify
         // Weekdays skips weekend.
         var fri = new DateTime(2026, 12, 4, 9, 30, 0);
         var wdId = rolledBack.Save(null, "工作日晨会", fri, true, false,
-            new RecurrenceRule { Frequency = RecurrenceFrequency.Weekdays, Interval = 1 });
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Weekdays, Interval = 1 }, "工作");
         rolledBack.Complete(wdId, true, fri.AddMinutes(5));
         Check(new Agenda(path).Items.Single(e => e.Id == wdId).At == new DateTime(2026, 12, 7, 9, 30, 0),
             "weekdays recurrence skips Saturday and Sunday");
+
+        // Single-occurrence override preserves series slot and rolls back cleanly.
+        var wed = new DateTime(2026, 12, 2, 9, 0, 0);
+        var weeklyId = rolledBack.Save(null, "周三同步会", wed, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Weekly, Interval = 1 }, "工作");
+        rolledBack.RescheduleOccurrence(weeklyId, new DateTime(2026, 12, 3, 14, 0, 0));
+        rolledBack.Complete(weeklyId, true, new DateTime(2026, 12, 3, 14, 15, 0));
+        var afterOverride = new Agenda(path);
+        Check(afterOverride.Items.Single(e => e.Id == weeklyId).At == new DateTime(2026, 12, 9, 9, 0, 0),
+            "overridden weekly occurrence advances back to next Wednesday");
+
+        // Lunar yearly Spring Festival 2026 -> 2027.
+        var cny2026 = new DateTime(2026, 2, 17, 9, 0, 0);
+        var lunarId = afterOverride.Save(null, "春节拜年", cny2026, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Yearly, Interval = 1, Calendar = "Lunar" }, "个人");
+        afterOverride.Complete(lunarId, true, cny2026.AddMinutes(10));
+        Check(new Agenda(path).Items.Single(e => e.Id == lunarId).At == new DateTime(2027, 2, 6, 9, 0, 0),
+            "lunar yearly recurrence advances 2026 Spring Festival to 2027-02-06");
+
+        // Category search and entry deletion.
+        Check(afterOverride.Search("春节", "个人").Single().Id == lunarId, "category and keyword search works");
+        afterOverride.Delete(lunarId);
+        Check(!new Agenda(path).Items.Any(e => e.Id == lunarId), "delete removes entry from disk");
     }
     [STAThread]
     static int Main(string[] args)
@@ -184,6 +207,7 @@ class Verify
             planner.Content=null;
             page.Language=XmlLanguage.GetLanguage("zh-CN");
             Check(((StackPanel)page.FindName("Rows")).Children.Count==4,"day view shows four fixtures");
+            Check(page.FindName("CategoryFilter")!=null && page.FindName("SearchInput")!=null,"main layout has category filter and search");
             Snapshot(page,Path.Combine(args[1],"preview.png"),960,625);
             ((Button)page.FindName("DoneView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(((StackPanel)page.FindName("Rows")).Children.Count==1,"completed view");
@@ -193,7 +217,9 @@ class Verify
             Check(((StackPanel)page.FindName("Empty")).Visibility==Visibility.Visible,"week navigation / empty state");
             var editor=Planner.Layout("Editor.xaml");
             Check(editor.FindName("SaveButton")!=null && editor.FindName("TimeInput")!=null
-                && editor.FindName("RepeatInput")!=null && editor.FindName("IntervalInput")!=null,"editor layout");
+                && editor.FindName("RepeatInput")!=null && editor.FindName("IntervalInput")!=null
+                && editor.FindName("CategoryInput")!=null && editor.FindName("CalendarInput")!=null
+                && editor.FindName("OccurrenceOnlyInput")!=null && editor.FindName("DeleteButton")!=null,"editor layout");
             var lines=CaptureDialog.Candidates("- [ ] 核对议程\n- [x] 上次已做\n1. 约时间\n\n☐ 联系设计师\n2026.12.01 样稿").Select(c=>c.Title).ToArray();
             Check(lines.SequenceEqual(new[]{"核对议程","约时间","联系设计师","2026.12.01 样稿"}),"extract open checklist lines and preserve dates");
             var capture=new CaptureDialog(sample);

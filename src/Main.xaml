@@ -69,9 +69,13 @@
         <TextBlock Name="NoticeText" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="56" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
-    <DockPanel Grid.Row="3" Margin="0,24,0,10">
-      <TextBlock Name="Count" DockPanel.Dock="Right" Foreground="#546878" VerticalAlignment="Center"/>
-      <TextBlock Name="ListTitle" FontSize="18" FontWeight="SemiBold"/>
+    <DockPanel Grid.Row="3" Margin="0,20,0,10">
+      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+        <ComboBox Name="CategoryFilter" MinWidth="92" Height="28" Margin="0,0,8,0" VerticalContentAlignment="Center" AutomationProperties.Name="按分类筛选"/>
+        <TextBox Name="SearchInput" Width="150" Height="28" Padding="7,4" Margin="0,0,12,0" BorderBrush="#B7C8D5" VerticalContentAlignment="Center" ToolTip="搜索日程名称或分类" AutomationProperties.Name="搜索日程"/>
+        <TextBlock Name="Count" Foreground="#546878" VerticalAlignment="Center"/>
+      </StackPanel>
+      <TextBlock Name="ListTitle" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </DockPanel>
     <Border Grid.Row="4" CornerRadius="12" BorderBrush="#CEDBE5" BorderThickness="1" Background="White" Padding="16,6">
       <Grid>

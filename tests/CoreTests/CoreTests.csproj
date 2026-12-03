@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\Recurrence.cs" Link="src\Recurrence.cs" />
     <Compile Include="..\..\src\TodoExtractor.cs" Link="src\TodoExtractor.cs" />
+    <Compile Include="..\..\src\AgendaStore.cs" Link="src\AgendaStore.cs" />
     <Compile Include="..\..\src\Agenda.cs" Link="src\Agenda.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>

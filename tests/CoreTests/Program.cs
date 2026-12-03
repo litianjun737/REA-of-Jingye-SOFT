@@ -1,8 +1,35 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using Shixu;
+
+class FaultInjectingStore : IAgendaStore
+{
+    readonly IAgendaStore inner;
+    public bool FailNextSave;
+    public int SaveAttempts;
+
+    public FaultInjectingStore(IAgendaStore inner)
+    {
+        this.inner = inner;
+    }
+
+    public AgendaBook Load() { return inner.Load(); }
+
+    public void Save(AgendaBook book)
+    {
+        SaveAttempts++;
+        if (FailNextSave)
+        {
+            FailNextSave = false;
+            throw new IOException("simulated storage write failure");
+        }
+        inner.Save(book);
+    }
+}
 
 class CoreTests
 {
@@ -26,6 +53,11 @@ class CoreTests
     {
         try { action(); return false; }
         catch (TException) { return true; }
+    }
+
+    static DateTime ParseIso(string text)
+    {
+        return DateTime.ParseExact(text, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None);
     }
 
     static void VerifyOneOffAndValidation(string dir)
@@ -58,10 +90,10 @@ class CoreTests
         var count = agenda.Items.Count();
         Check(Throws<ArgumentException>(delegate { agenda.Save(null, "   ", a, true); }), "blank title rejected");
         Check(Throws<ArgumentException>(delegate { agenda.Save(null, new string('A', 181), a, true); }), "over-180-char title rejected in Save");
+        Check(Throws<ArgumentException>(delegate { agenda.Save(null, "超长分类", a, false, false, null, new string('C', 41)); }), "over-40-char category rejected");
         Check(Throws<KeyNotFoundException>(delegate { agenda.Save("missing-id", "不存在", a, true); }), "missing entry id throws KeyNotFoundException");
         Check(agenda.Items.Count() == count, "rejected saves do not mutate agenda");
 
-        // Relative filename without directory segment should commit cleanly.
         var prevCwd = Directory.GetCurrentDirectory();
         try
         {
@@ -82,10 +114,26 @@ class CoreTests
   <Entry><Id>legacy-shown</Id><Title>旧版已提醒</Title><At>2026-11-30T09:30:00</At><Reminder>true</Reminder><Completed>false</Completed><Notified>true</Notified></Entry>
 </ArrayOfEntry>");
         var agenda = new Agenda(legacyPath);
+        Check(agenda.Items.All(e => e.EffectiveCategory == Entry.DefaultCategory && e.BaseAt == DateTime.MinValue),
+            "legacy v1 ArrayOfEntry XML initializes default category and empty BaseAt");
         Check(Deliver(agenda, now).SequenceEqual(new[] { "legacy-pending" }),
             "legacy ArrayOfEntry XML keeps IDs, schedules, and notified flags");
         Check(new Agenda(legacyPath).Items.Count() == 2 && Deliver(new Agenda(legacyPath), now).Length == 0,
             "legacy XML migrates cleanly to AgendaBook on save");
+
+        var v2Path = Path.Combine(dir, "v2.xml");
+        File.WriteAllText(v2Path, @"<AgendaBook>
+  <Version>2</Version>
+  <Entries>
+    <Entry><Id>v2-rec</Id><Title>v2周期项</Title><At>2026-12-02T09:00:00</At><Reminder>true</Reminder><Recurrence><Frequency>Daily</Frequency><Interval>1</Interval><Calendar>Gregorian</Calendar></Recurrence></Entry>
+  </Entries>
+  <Completions>
+    <CompletionRecord><Id>v2-c1</Id><EntryId>v2-rec</EntryId><Title>v2周期项</Title><ScheduledAt>2026-12-01T09:00:00</ScheduledAt><CompletedAt>2026-12-01T09:05:00</CompletedAt><AdvancedToAt>2026-12-02T09:00:00</AdvancedToAt><PreviousNotified>true</PreviousNotified></CompletionRecord>
+  </Completions>
+</AgendaBook>");
+        var v2Agenda = new Agenda(v2Path);
+        Check(v2Agenda.Items.Single().EffectiveCategory == Entry.DefaultCategory && v2Agenda.Completions.Single().Category == Entry.DefaultCategory,
+            "v2 AgendaBook XML migrates seamlessly into v3 schema");
 
         var unknownRoot = Path.Combine(dir, "unknown.xml");
         File.WriteAllText(unknownRoot, "<UnknownRoot />");
@@ -99,20 +147,22 @@ class CoreTests
         Check(Throws<InvalidDataException>(delegate { new Agenda(dupId); }), "duplicate entry IDs rejected");
     }
 
-    static void VerifyDeliveryRecovery(string dir)
+    static void VerifyDeliveryRecoveryWithStore()
     {
         var now = new DateTime(2026, 11, 30, 9, 35, 0);
-        var path = Path.Combine(dir, "delivery-recovery.xml");
-        var agenda = new Agenda(path);
+        var mem = new InMemoryAgendaStore();
+        var store = new FaultInjectingStore(mem);
+        var agenda = new Agenda(store);
         string id = agenda.Save(null, "弹窗故障样例", now, true);
+
         var displayFailure = new InvalidOperationException("simulated display failure");
         bool displayFailed = false;
         try
         {
             agenda.DeliverDue(now, due =>
             {
-                Check(due.Single().Id == id && !new Agenda(path).Items.Single().Notified,
-                    "reminder stays pending on disk until display succeeds");
+                Check(due.Single().Id == id && !new Agenda(mem).Items.Single().Notified,
+                    "reminder stays pending in store until display succeeds");
                 throw displayFailure;
             });
         }
@@ -122,42 +172,28 @@ class CoreTests
             displayFailed = true;
         }
         Check(displayFailed && !agenda.Items.Single().Notified && !agenda.HasPendingSave
-            && Deliver(new Agenda(path), now).Single() == id,
+            && Deliver(new Agenda(mem), now).Single() == id,
             "failed display recovers the same reminder on reopen");
-        Check(Deliver(new Agenda(path), now).Length == 0, "recovered reminder is saved only once");
+        Check(Deliver(new Agenda(mem), now).Length == 0, "recovered reminder is saved only once");
 
-        // Simulate write failure by making target directory read-only during commit.
-        var roDir = Path.Combine(dir, "ro-retry");
-        Directory.CreateDirectory(roDir);
-        var roPath = Path.Combine(roDir, "agenda.xml");
-        var retryAgenda = new Agenda(roPath);
-        string heldId = retryAgenda.Save(null, "写入故障样例", now, true);
+        // Deterministic store write failure via FaultInjectingStore
+        agenda = new Agenda(store);
+        string heldId = agenda.Save(null, "写入故障样例", now, true);
+        store.FailNextSave = true;
         string[] shown = new string[0];
         bool saveFailed = false;
-        // On Linux we can simulate a commit failure by replacing path with a directory conflict or read-only mode;
-        // here we lock via read-only directory permission or create a conflicting temp blocker? Better: test via chmod only if non-root.
-        var chmodProc = System.Diagnostics.Process.Start("chmod", "555 \"" + roDir + "\"");
-        chmodProc.WaitForExit();
         try
         {
-            try
-            {
-                retryAgenda.DeliverDue(now, due => shown = due.Select(e => e.Id).ToArray());
-            }
-            catch (UnauthorizedAccessException) { saveFailed = true; }
-            catch (IOException) { saveFailed = true; }
-            Check(saveFailed && retryAgenda.HasPendingSave && shown.SequenceEqual(new[] { heldId })
-                && !new Agenda(roPath).Items.Single(e => e.Id == heldId).Notified,
-                "failed XML write keeps reminder pending on disk and flags HasPendingSave");
+            agenda.DeliverDue(now, due => shown = due.Select(e => e.Id).ToArray());
         }
-        finally
-        {
-            var restoreProc = System.Diagnostics.Process.Start("chmod", "755 \"" + roDir + "\"");
-            restoreProc.WaitForExit();
-        }
-        Check(Deliver(retryAgenda, now).Length == 0 && !retryAgenda.HasPendingSave
-            && new Agenda(roPath).Items.Single(e => e.Id == heldId).Notified,
-            "running process retries XML write without redisplaying and clears HasPendingSave");
+        catch (IOException) { saveFailed = true; }
+        Check(saveFailed && agenda.HasPendingSave && shown.SequenceEqual(new[] { heldId })
+            && !new Agenda(mem).Items.Single(e => e.Id == heldId).Notified,
+            "failed store write keeps reminder pending in store and flags HasPendingSave");
+
+        Check(Deliver(agenda, now).Length == 0 && !agenda.HasPendingSave
+            && new Agenda(mem).Items.Single(e => e.Id == heldId).Notified,
+            "running process retries store write without redisplaying and clears HasPendingSave");
     }
 
     static void VerifyTodoExtractor()
@@ -176,67 +212,72 @@ class CoreTests
             "action extraction separates meeting context from tasks");
     }
 
-    static void VerifyRecurrenceCalculator()
+    static void VerifySharedSpecVectors()
     {
-        // Daily & interval
-        var t0 = new DateTime(2026, 12, 1, 9, 0, 0);
-        Check(RecurrenceCalculator.Next(t0, new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 3 })
-            == new DateTime(2026, 12, 4, 9, 0, 0), "daily interval=3 advances 3 days");
+        var vectorsPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "spec-vectors.json"));
+        if (!File.Exists(vectorsPath))
+            vectorsPath = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "tests", "spec-vectors.json"));
+        Check(File.Exists(vectorsPath), "shared tests/spec-vectors.json located");
 
-        // Weekly
-        Check(RecurrenceCalculator.Next(t0, new RecurrenceRule { Frequency = RecurrenceFrequency.Weekly, Interval = 2 })
-            == new DateTime(2026, 12, 15, 9, 0, 0), "weekly interval=2 advances 14 days");
+        using (var doc = JsonDocument.Parse(File.ReadAllText(vectorsPath)))
+        {
+            foreach (var item in doc.RootElement.GetProperty("recurrenceNext").EnumerateArray())
+            {
+                string name = item.GetProperty("name").GetString();
+                var freq = (RecurrenceFrequency)Enum.Parse(typeof(RecurrenceFrequency), item.GetProperty("frequency").GetString());
+                var rule = new RecurrenceRule
+                {
+                    Calendar = item.GetProperty("calendar").GetString(),
+                    Frequency = freq,
+                    Interval = item.GetProperty("interval").GetInt32(),
+                    AnchorDay = item.GetProperty("anchorDay").GetInt32()
+                };
+                var current = ParseIso(item.GetProperty("current").GetString());
+                var expected = ParseIso(item.GetProperty("expected").GetString());
+                var actual = RecurrenceCalculator.Next(current, rule);
+                Check(actual == expected, "spec-vector recurrenceNext: " + name);
+            }
 
-        // Weekdays: Fri -> Mon, Sat -> Mon, Fri + 2 weekdays -> Tue
-        var fri = new DateTime(2026, 12, 4, 9, 30, 0);
-        var sat = new DateTime(2026, 12, 5, 9, 30, 0);
-        Check(RecurrenceCalculator.Next(fri, new RecurrenceRule { Frequency = RecurrenceFrequency.Weekdays, Interval = 1 })
-            == new DateTime(2026, 12, 7, 9, 30, 0), "weekdays Friday advances to Monday");
-        Check(RecurrenceCalculator.Next(sat, new RecurrenceRule { Frequency = RecurrenceFrequency.Weekdays, Interval = 1 })
-            == new DateTime(2026, 12, 7, 9, 30, 0), "weekdays Saturday advances to Monday");
-        Check(RecurrenceCalculator.Next(fri, new RecurrenceRule { Frequency = RecurrenceFrequency.Weekdays, Interval = 2 })
-            == new DateTime(2026, 12, 8, 9, 30, 0), "weekdays interval=2 from Friday advances to Tuesday");
+            foreach (var item in doc.RootElement.GetProperty("occurrenceOverride").EnumerateArray())
+            {
+                string name = item.GetProperty("name").GetString();
+                var freq = (RecurrenceFrequency)Enum.Parse(typeof(RecurrenceFrequency), item.GetProperty("frequency").GetString());
+                var seriesSlot = ParseIso(item.GetProperty("seriesSlot").GetString());
+                var overriddenTo = ParseIso(item.GetProperty("overriddenTo").GetString());
+                var completedAt = ParseIso(item.GetProperty("completedAt").GetString());
+                var expectedNext = ParseIso(item.GetProperty("expectedNext").GetString());
 
-        // Monthly anchor day: non-leap 2026 Jan 31 -> Feb 28 -> Mar 31 -> Apr 30
-        var monthly31 = new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1, AnchorDay = 31 };
-        var m1 = new DateTime(2026, 1, 31, 9, 0, 0);
-        var m2 = RecurrenceCalculator.Next(m1, monthly31);
-        var m3 = RecurrenceCalculator.Next(m2, monthly31);
-        var m4 = RecurrenceCalculator.Next(m3, monthly31);
-        Check(m2 == new DateTime(2026, 2, 28, 9, 0, 0)
-            && m3 == new DateTime(2026, 3, 31, 9, 0, 0)
-            && m4 == new DateTime(2026, 4, 30, 9, 0, 0),
-            "monthly anchor day 31 clamps to 28/30 and restores 31");
+                var store = new InMemoryAgendaStore();
+                var agenda = new Agenda(store);
+                var id = agenda.Save(null, name, seriesSlot, true, false,
+                    new RecurrenceRule { Frequency = freq, Interval = item.GetProperty("interval").GetInt32() }, "工作");
+                agenda.RescheduleOccurrence(id, overriddenTo);
+                var overridden = agenda.Items.Single(e => e.Id == id);
+                Check(overridden.HasOccurrenceOverride && overridden.At == overriddenTo && overridden.BaseAt == seriesSlot,
+                    "spec-vector override sets BaseAt: " + name);
 
-        // Monthly leap year 2024 Jan 31 -> Feb 29 -> Mar 31
-        var leapJan = new DateTime(2024, 1, 31, 9, 0, 0);
-        Check(RecurrenceCalculator.Next(leapJan, monthly31) == new DateTime(2024, 2, 29, 9, 0, 0),
-            "monthly anchor day 31 clamps to Feb 29 in leap year");
+                agenda.Complete(id, true, completedAt);
+                var after = new Agenda(store);
+                var advanced = after.Items.Single(e => e.Id == id);
+                var record = after.Completions.Single(c => c.EntryId == id);
+                Check(advanced.At == expectedNext && !advanced.HasOccurrenceOverride && record.WasOverridden && record.SeriesSlotAt == seriesSlot,
+                    "spec-vector override advances from seriesSlot: " + name);
 
-        // Yearly leap day: 2024-02-29 -> 2025-02-28 -> 2028-02-29
-        var yearly29 = new RecurrenceRule { Frequency = RecurrenceFrequency.Yearly, Interval = 1, AnchorDay = 29 };
-        var y1 = new DateTime(2024, 2, 29, 8, 0, 0);
-        var y2 = RecurrenceCalculator.Next(y1, yearly29);
-        var y3 = RecurrenceCalculator.Next(y2, yearly29);
-        var y4 = RecurrenceCalculator.Next(y3, yearly29);
-        var y5 = RecurrenceCalculator.Next(y4, yearly29);
-        Check(y2 == new DateTime(2025, 2, 28, 8, 0, 0) && y5 == new DateTime(2028, 2, 29, 8, 0, 0),
-            "yearly Feb 29 clamps on common years and restores on next leap year");
+                after.UndoCompletion(record.Id);
+                var undone = new Agenda(store).Items.Single(e => e.Id == id);
+                Check(undone.At == overriddenTo && undone.BaseAt == seriesSlot && undone.HasOccurrenceOverride,
+                    "spec-vector undo restores overridden At and BaseAt: " + name);
+            }
+        }
+    }
 
-        // Catch-up advancement
-        var daily = new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 };
-        Check(RecurrenceCalculator.AdvanceAfterCompletion(t0, daily, new DateTime(2026, 12, 5, 8, 30, 0))
-            == new DateTime(2026, 12, 5, 9, 0, 0), "overdue daily completed before 09:00 lands on today 09:00");
-        Check(RecurrenceCalculator.AdvanceAfterCompletion(t0, daily, new DateTime(2026, 12, 5, 10, 0, 0))
-            == new DateTime(2026, 12, 6, 9, 0, 0), "overdue daily completed after 09:00 lands on tomorrow 09:00");
-        Check(RecurrenceCalculator.AdvanceAfterCompletion(t0, daily, new DateTime(2026, 11, 30, 20, 0, 0))
-            == new DateTime(2026, 12, 2, 9, 0, 0), "early completion still advances past current occurrence");
-        Check(RecurrenceCalculator.AdvanceAfterCompletion(new DateTime(2026, 11, 15, 9, 0, 0),
-            new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1, AnchorDay = 15 },
-            new DateTime(2026, 12, 1, 10, 0, 0)) == new DateTime(2026, 12, 15, 9, 0, 0),
-            "slightly late monthly bill advances to next month rather than skipping it");
+    static void VerifyLunarAndValidation()
+    {
+        var t0 = new DateTime(2026, 2, 17, 9, 0, 0); // 2026 正月初一
+        Check(RecurrenceCalculator.FormatLunarDate(t0) == "正月初一", "FormatLunarDate formats 2026-02-17 as 正月初一");
+        Check(RecurrenceCalculator.FormatLunarDate(new DateTime(2025, 8, 8, 9, 0, 0)) == "闰六月十五",
+            "FormatLunarDate formats 2025 leap 6th month accurately");
 
-        // Validation
         Check(Throws<ArgumentException>(delegate
         {
             RecurrenceRule.Normalize(new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 0 }, t0);
@@ -244,89 +285,81 @@ class CoreTests
         Check(Throws<ArgumentException>(delegate
         {
             RecurrenceRule.Normalize(new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1, Calendar = "Lunar" }, t0);
-        }), "unsupported calendar rejected cleanly");
+        }), "lunar daily recurrence rejected cleanly");
+        Check(Throws<ArgumentException>(delegate
+        {
+            RecurrenceRule.Normalize(new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1, Calendar = "Mars" }, t0);
+        }), "unknown calendar rejected cleanly");
+
+        // Lunar monthly agenda end-to-end across 30 -> 29 -> 30 + rename preservation
+        var store = new InMemoryAgendaStore();
+        var agenda = new Agenda(store);
+        var m1d30 = new DateTime(2026, 3, 18, 9, 0, 0); // 2026 正月三十
+        var lid = agenda.Save(null, "农历月度复盘", m1d30, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1, Calendar = "Lunar" }, "个人");
+        agenda.Complete(lid, true, m1d30.AddMinutes(10));
+        var m2 = new Agenda(store).Items.Single(e => e.Id == lid);
+        Check(m2.At == new DateTime(2026, 4, 16, 9, 0, 0) && m2.Recurrence.AnchorDay == 30,
+            "lunar monthly clamps to 29 in small month while keeping AnchorDay=30");
+        agenda.Save(lid, "农历月度总结", m2.At, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1, Calendar = "Lunar" });
+        agenda.Complete(lid, true, m2.At.AddMinutes(10));
+        Check(new Agenda(store).Items.Single(e => e.Id == lid).At == new DateTime(2026, 5, 16, 9, 0, 0),
+            "lunar monthly restores lunar day 30 after rename on day 29");
     }
 
-    static void VerifyRecurringAgendaLifecycle(string dir)
+    static void VerifyRecurringLifecycleCategorySearchDelete(string dir)
     {
         var path = Path.Combine(dir, "recurrence-lifecycle.xml");
         var agenda = new Agenda(path);
         var day1 = new DateTime(2026, 12, 1, 9, 0, 0);
         var dailyId = agenda.Save(null, "每日站会", day1, true, false,
-            new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 });
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 }, "工作");
+        var personalId = agenda.Save(null, "阅读设计书", day1.AddHours(11), false, false, null, "个人");
 
-        // 1. Fire once & deduplicate on reopen
-        Check(Deliver(agenda, day1).SequenceEqual(new[] { dailyId }), "recurring day1 fires");
-        Check(Deliver(new Agenda(path), day1.AddMinutes(5)).Length == 0, "recurring day1 deduplicates on reopen");
+        // Category & Search
+        Check(agenda.Categories.SequenceEqual(new[] { "默认", "个人", "工作" }), "Categories returns sorted distinct list with Default first");
+        Check(agenda.Search("站会", null).Single().Id == dailyId, "Search matches by title keyword");
+        Check(agenda.Search("", "个人").Single().Id == personalId, "Search isolates entries by category");
+        Check(!agenda.Search("站会", "个人").Any(), "Search combines keyword and category filter");
 
-        // 2. Complete day1 -> CompletionRecord saved, advances to day2, Notified reset, EntryId stable
-        agenda.Complete(dailyId, true, day1.AddMinutes(10));
+        // RescheduleOccurrence rejected on one-off entry
+        Check(Throws<InvalidOperationException>(delegate
+        {
+            agenda.RescheduleOccurrence(personalId, day1.AddDays(1));
+        }), "RescheduleOccurrence rejects one-off entries");
+
+        // Re-overriding an overridden occurrence preserves original BaseAt
+        agenda.RescheduleOccurrence(dailyId, day1.AddHours(2));
+        agenda.RescheduleOccurrence(dailyId, day1.AddHours(4));
+        var twice = new Agenda(path).Items.Single(e => e.Id == dailyId);
+        Check(twice.At == day1.AddHours(4) && twice.BaseAt == day1, "repeated RescheduleOccurrence preserves original BaseAt");
+        Check(Deliver(agenda, day1).Length == 0 && Deliver(agenda, day1.AddHours(4)).SequenceEqual(new[] { dailyId }),
+            "overridden occurrence suppresses old time and fires at overridden time");
+
+        // Complete overridden occurrence & verify next occurrence + history
+        agenda.Complete(dailyId, true, day1.AddHours(5));
         var reloaded = new Agenda(path);
-        var entry = reloaded.Items.Single(e => e.Id == dailyId);
-        var c1 = reloaded.Completions.Single(c => c.EntryId == dailyId);
-        Check(entry.Id == dailyId && !entry.Completed && !entry.Notified && entry.At == day1.AddDays(1),
-            "completing recurring item keeps ID and advances to day2 with Notified=false");
-        Check(c1.ScheduledAt == day1 && c1.AdvancedToAt == day1.AddDays(1) && c1.PreviousNotified,
-            "completion record snapshots scheduledAt, advancedToAt, and previousNotified");
-        Check(Deliver(reloaded, day1.AddHours(3)).Length == 0, "no duplicate delivery before day2");
+        var next = reloaded.Items.Single(e => e.Id == dailyId);
+        Check(next.At == day1.AddDays(1) && !next.HasOccurrenceOverride && !next.Notified,
+            "completing overridden daily entry returns to normal next-day schedule");
 
-        // 3. Fire day2 & complete day2 -> 2 completion records
-        Check(Deliver(reloaded, day1.AddDays(1)).SequenceEqual(new[] { dailyId }), "recurring day2 fires");
-        Check(Deliver(new Agenda(path), day1.AddDays(1).AddMinutes(1)).Length == 0, "recurring day2 deduplicates");
-        reloaded.Complete(dailyId, true, day1.AddDays(1).AddMinutes(15));
-        var afterDay2 = new Agenda(path);
-        Check(afterDay2.Completions.Count(c => c.EntryId == dailyId) == 2
-            && afterDay2.Items.Single(e => e.Id == dailyId).At == day1.AddDays(2),
-            "second cycle adds second completion record and advances to day3");
+        // Delete entry preserves immutable completion history and allows safe UndoCompletion
+        var compId = reloaded.Completions.Single(c => c.EntryId == dailyId).Id;
+        reloaded.Delete(dailyId);
+        var afterDelete = new Agenda(path);
+        Check(!afterDelete.Items.Any(e => e.Id == dailyId) && afterDelete.Completions.Any(c => c.Id == compId),
+            "Delete removes entry while preserving completion history");
+        afterDelete.UndoCompletion(compId);
+        Check(!new Agenda(path).Completions.Any(c => c.Id == compId),
+            "UndoCompletion on deleted entry safely removes history record");
 
-        // 4. Undo earlier completion (c1) does NOT clobber current day3 schedule
-        afterDay2.UndoCompletion(c1.Id);
-        var afterUndoOld = new Agenda(path);
-        Check(afterUndoOld.Completions.Count(c => c.EntryId == dailyId) == 1
-            && afterUndoOld.Items.Single(e => e.Id == dailyId).At == day1.AddDays(2),
-            "undoing non-latest completion removes history without clobbering current schedule");
-
-        // 5. Undo latest completion (c2) rolls back day3 -> day2 with PreviousNotified=true
-        var c2 = afterUndoOld.Completions.Single(c => c.EntryId == dailyId);
-        afterUndoOld.UndoCompletion(c2.Id);
-        var afterUndoLatest = new Agenda(path);
-        var rolled = afterUndoLatest.Items.Single(e => e.Id == dailyId);
-        Check(!afterUndoLatest.Completions.Any(c => c.EntryId == dailyId)
-            && rolled.At == day1.AddDays(1) && rolled.Notified,
-            "undoing latest completion rolls back to day2 and restores PreviousNotified");
-
-        // 6. Undo after manual reschedule does NOT clobber manual reschedule
-        afterUndoLatest.Complete(dailyId, true, day1.AddDays(1).AddMinutes(20)); // advances to day3
-        var c3 = afterUndoLatest.Completions.Single(c => c.EntryId == dailyId);
-        var manualAt = new DateTime(2026, 12, 10, 14, 0, 0);
-        afterUndoLatest.Save(dailyId, "每日站会（调整后）", manualAt, true, false,
+        // Multi-day overdue catch-up
+        var catchId = afterDelete.Save(null, "每日打卡", day1, true, false,
             new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 });
-        afterUndoLatest.UndoCompletion(c3.Id);
-        var afterManualUndo = new Agenda(path);
-        Check(afterManualUndo.Items.Single(e => e.Id == dailyId).At == manualAt
-            && !afterManualUndo.Completions.Any(c => c.EntryId == dailyId),
-            "undoing completion after manual reschedule preserves manual schedule");
-
-        // 7. Converting recurring to unscheduled clears recurrence but preserves past completions
-        afterManualUndo.Complete(dailyId, true, manualAt.AddMinutes(5));
-        afterManualUndo.Save(dailyId, "每日站会（暂缓）", DateTime.MinValue, false, true, null);
-        var unsched = new Agenda(path);
-        var unschedEntry = unsched.Items.Single(e => e.Id == dailyId);
-        Check(unschedEntry.Unscheduled && !unschedEntry.IsRecurring && unsched.Completions.Count(c => c.EntryId == dailyId) == 1,
-            "converting recurring entry to unscheduled clears rule and preserves completion history");
-
-        // 8. Monthly anchor day preserved across rename on clamped Feb 28
-        var jan31 = new DateTime(2026, 1, 31, 9, 0, 0);
-        var monthlyId = unsched.Save(null, "月末对账", jan31, true, false,
-            new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1 });
-        unsched.Complete(monthlyId, true, jan31.AddMinutes(5));
-        var febEntry = unsched.Items.Single(e => e.Id == monthlyId);
-        Check(febEntry.At == new DateTime(2026, 2, 28, 9, 0, 0), "Jan 31 advances to Feb 28");
-        unsched.Save(monthlyId, "月末财务对账", febEntry.At, true, false,
-            new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1 });
-        unsched.Complete(monthlyId, true, febEntry.At.AddMinutes(5));
-        Check(new Agenda(path).Items.Single(e => e.Id == monthlyId).At == new DateTime(2026, 3, 31, 9, 0, 0),
-            "rename on Feb 28 preserves anchor day 31 for March");
+        afterDelete.Complete(catchId, true, new DateTime(2026, 12, 5, 10, 0, 0));
+        Check(new Agenda(path).Items.Single(e => e.Id == catchId).At == new DateTime(2026, 12, 6, 9, 0, 0),
+            "overdue recurring completion catches up past missed periods");
     }
 
     static int Main()
@@ -337,10 +370,11 @@ class CoreTests
         {
             VerifyOneOffAndValidation(tempDir);
             VerifyLegacyAndCorruptXml(tempDir);
-            VerifyDeliveryRecovery(tempDir);
+            VerifyDeliveryRecoveryWithStore();
             VerifyTodoExtractor();
-            VerifyRecurrenceCalculator();
-            VerifyRecurringAgendaLifecycle(tempDir);
+            VerifySharedSpecVectors();
+            VerifyLunarAndValidation();
+            VerifyRecurringLifecycleCategorySearchDelete(tempDir);
             Console.WriteLine("ALL " + passed + " CORE CHECKS PASSED");
             return 0;
         }

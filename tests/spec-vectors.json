@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "description": "Cross-language behavioral specification vectors shared by C# CoreTests and Node.js SQLite conceptual model validator.",
+  "recurrenceNext": [
+    {
+      "name": "daily interval 3",
+      "calendar": "Gregorian",
+      "frequency": "Daily",
+      "interval": 3,
+      "anchorDay": 0,
+      "current": "2026-12-01T09:00:00",
+      "expected": "2026-12-04T09:00:00"
+    },
+    {
+      "name": "weekdays Friday to Monday",
+      "calendar": "Gregorian",
+      "frequency": "Weekdays",
+      "interval": 1,
+      "anchorDay": 0,
+      "current": "2026-12-04T09:30:00",
+      "expected": "2026-12-07T09:30:00"
+    },
+    {
+      "name": "weekly interval 2",
+      "calendar": "Gregorian",
+      "frequency": "Weekly",
+      "interval": 2,
+      "anchorDay": 0,
+      "current": "2026-12-01T09:00:00",
+      "expected": "2026-12-15T09:00:00"
+    },
+    {
+      "name": "gregorian monthly anchor 31 clamps to Feb 28",
+      "calendar": "Gregorian",
+      "frequency": "Monthly",
+      "interval": 1,
+      "anchorDay": 31,
+      "current": "2026-01-31T09:00:00",
+      "expected": "2026-02-28T09:00:00"
+    },
+    {
+      "name": "gregorian monthly anchor 31 restores Mar 31 from Feb 28",
+      "calendar": "Gregorian",
+      "frequency": "Monthly",
+      "interval": 1,
+      "anchorDay": 31,
+      "current": "2026-02-28T09:00:00",
+      "expected": "2026-03-31T09:00:00"
+    },
+    {
+      "name": "gregorian yearly leap day Feb 29 clamps to Feb 28 in 2025",
+      "calendar": "Gregorian",
+      "frequency": "Yearly",
+      "interval": 1,
+      "anchorDay": 29,
+      "current": "2024-02-29T08:00:00",
+      "expected": "2025-02-28T08:00:00"
+    },
+    {
+      "name": "lunar yearly Spring Festival 2026 to 2027",
+      "calendar": "Lunar",
+      "frequency": "Yearly",
+      "interval": 1,
+      "anchorDay": 1,
+      "current": "2026-02-17T09:00:00",
+      "expected": "2027-02-06T09:00:00"
+    },
+    {
+      "name": "lunar yearly Spring Festival 2027 to 2028",
+      "calendar": "Lunar",
+      "frequency": "Yearly",
+      "interval": 1,
+      "anchorDay": 1,
+      "current": "2027-02-06T09:00:00",
+      "expected": "2028-01-26T09:00:00"
+    },
+    {
+      "name": "lunar monthly skips leap 6th month in 2025 (M6-15 to M7-15)",
+      "calendar": "Lunar",
+      "frequency": "Monthly",
+      "interval": 1,
+      "anchorDay": 15,
+      "current": "2025-07-09T09:00:00",
+      "expected": "2025-09-06T09:00:00"
+    },
+    {
+      "name": "lunar monthly anchor 30 clamps to 29 in small month (2026 M1-30 to M2-29)",
+      "calendar": "Lunar",
+      "frequency": "Monthly",
+      "interval": 1,
+      "anchorDay": 30,
+      "current": "2026-03-18T09:00:00",
+      "expected": "2026-04-16T09:00:00"
+    },
+    {
+      "name": "lunar monthly anchor 30 restores 30 in large month (2026 M2-29 to M3-30)",
+      "calendar": "Lunar",
+      "frequency": "Monthly",
+      "interval": 1,
+      "anchorDay": 30,
+      "current": "2026-04-16T09:00:00",
+      "expected": "2026-05-16T09:00:00"
+    }
+  ],
+  "occurrenceOverride": [
+    {
+      "name": "weekly Wednesday overridden to Thursday still advances to next Wednesday",
+      "frequency": "Weekly",
+      "interval": 1,
+      "seriesSlot": "2026-12-02T09:00:00",
+      "overriddenTo": "2026-12-03T14:00:00",
+      "completedAt": "2026-12-03T14:15:00",
+      "expectedNext": "2026-12-09T09:00:00"
+    },
+    {
+      "name": "weekly Wednesday pulled earlier to Tuesday still advances to next Wednesday",
+      "frequency": "Weekly",
+      "interval": 1,
+      "seriesSlot": "2026-12-02T09:00:00",
+      "overriddenTo": "2026-12-01T14:00:00",
+      "completedAt": "2026-12-01T14:10:00",
+      "expectedNext": "2026-12-09T09:00:00"
+    }
+  ],
+  "teamCompletion": [
+    {
+      "name": "any mode completes when first assignee checks off",
+      "mode": "any",
+      "members": ["u1", "u2", "u3"],
+      "completedMembers": ["u2"],
+      "expectedEntryCompleted": true
+    },
+    {
+      "name": "all mode stays pending when only subset completes",
+      "mode": "all",
+      "members": ["u1", "u2", "u3"],
+      "completedMembers": ["u1", "u2"],
+      "expectedEntryCompleted": false
+    },
+    {
+      "name": "all mode completes when every assignee checks off",
+      "mode": "all",
+      "members": ["u1", "u2", "u3"],
+      "completedMembers": ["u1", "u2", "u3"],
+      "expectedEntryCompleted": true
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -39,6 +40,24 @@ namespace Shixu
             double opacity = 1 - Find<Slider>("Transparency").Value / 100;
             Find<Border>("Surface").Background = new SolidColorBrush(Color.FromRgb(23, 38, 54)) { Opacity = opacity };
         }
+        static string FormatMeta(Entry entry)
+        {
+            var parts = new List<string>();
+            if (entry.EffectiveCategory != Entry.DefaultCategory) parts.Add(entry.EffectiveCategory);
+            parts.Add(entry.Unscheduled ? "未排期" : entry.At.ToString("M月d日  HH:mm"));
+            if (entry.IsRecurring)
+            {
+                string desc = entry.Recurrence.Describe();
+                if (entry.Recurrence.IsLunar)
+                {
+                    string lunar = RecurrenceCalculator.FormatLunarDate(entry.At);
+                    if (!String.IsNullOrEmpty(lunar)) desc += " (" + lunar + ")";
+                }
+                parts.Add(desc);
+            }
+            if (entry.HasOccurrenceOverride) parts.Add("已改期");
+            return String.Join("  ·  ", parts);
+        }
         public void Refresh()
         {
             var rows = Find<StackPanel>("DeskRows"); rows.Children.Clear();
@@ -54,11 +73,9 @@ namespace Shixu
                 var title = new TextBlock { Foreground = Brushes.White, Text = current.Title, TextWrapping = TextWrapping.Wrap, FontSize = 15 };
                 if (current.Completed) title.TextDecorations = TextDecorations.Strikethrough;
                 label.Children.Add(title);
-                string meta = current.Unscheduled ? "未排期" : current.At.ToString("M月d日  HH:mm");
-                if (current.IsRecurring) meta += "  ·  " + current.Recurrence.Describe();
                 label.Children.Add(new TextBlock
                 {
-                    Text = meta,
+                    Text = FormatMeta(current),
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromRgb(211, 232, 245))
                 });
