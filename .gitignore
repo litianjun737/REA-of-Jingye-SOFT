@@ -1,0 +1,27 @@
+# Build outputs
+dist/
+bin/
+obj/
+.vs/
+*.exe
+*.dll
+*.pdb
+
+# Local temp & scratch files
+*.tmp
+*.log
+*.user
+*.suo
+
+# Sensitive / proprietary user data (per AGENTS.md)
+*.jyq
+*.db
+*.sqlite
+*.sqlite3
+local-data/
+user-data/
+captures/
+
+# OS metadata
+.DS_Store
+Thumbs.db

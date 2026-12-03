@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>5</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Recurrence.cs" Link="src\Recurrence.cs" />
+    <Compile Include="..\..\src\TodoExtractor.cs" Link="src\TodoExtractor.cs" />
+    <Compile Include="..\..\src\Agenda.cs" Link="src\Agenda.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>

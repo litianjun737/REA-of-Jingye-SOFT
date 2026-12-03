@@ -9,7 +9,7 @@ $common = @('/nologo','/optimize+','/codepage:65001','/reference:System.Xaml.dll
     "/reference:$framework\WPF\WindowsBase.dll",
     '/resource:src\Main.xaml,Main.xaml','/resource:src\Editor.xaml,Editor.xaml',
     '/resource:src\Capture.xaml,Capture.xaml','/resource:src\Desk.xaml,Desk.xaml')
-$sources = @('src\Agenda.cs','src\Planner.cs','src\DeskList.cs','src\CaptureDialog.cs')
+$sources = @('src\Recurrence.cs','src\TodoExtractor.cs','src\Agenda.cs','src\Planner.cs','src\DeskList.cs','src\CaptureDialog.cs')
 $output = Join-Path $PSScriptRoot 'dist'
 $null = New-Item -ItemType Directory -Path $output -Force
 & $compiler @common '/target:winexe' "/out:$output\Shixu.exe" @sources 'src\App.cs'

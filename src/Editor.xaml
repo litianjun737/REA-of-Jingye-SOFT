@@ -11,7 +11,25 @@
    <StackPanel Grid.Column="1"><Label Content="时间（24 小时）" Target="{Binding ElementName=TimeInput}" Padding="0,0,0,5"/>
     <TextBox Name="TimeInput" MaxLength="5" Padding="6,4" Height="32" BorderBrush="#91A9BA"/></StackPanel>
   </Grid>
-  <CheckBox Name="RemindInput" Margin="0,18,0,0" Content="到点提醒" VerticalContentAlignment="Center"/>
+  <Grid Name="RepeatFields" Margin="0,12,0,0">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+   <StackPanel Margin="0,0,12,0">
+    <Label Content="重复周期" Target="{Binding ElementName=RepeatInput}" Padding="0,0,0,5"/>
+    <ComboBox Name="RepeatInput" Height="32" SelectedIndex="0" VerticalContentAlignment="Center">
+     <ComboBoxItem Content="不重复"/>
+     <ComboBoxItem Content="每天"/>
+     <ComboBoxItem Content="工作日（周一至周五）"/>
+     <ComboBoxItem Content="每周"/>
+     <ComboBoxItem Content="每月"/>
+     <ComboBoxItem Content="每年"/>
+    </ComboBox>
+   </StackPanel>
+   <StackPanel Grid.Column="1">
+    <Label Content="间隔" Target="{Binding ElementName=IntervalInput}" Padding="0,0,0,5"/>
+    <TextBox Name="IntervalInput" MaxLength="3" Padding="6,4" Height="32" Text="1" BorderBrush="#91A9BA"/>
+   </StackPanel>
+  </Grid>
+  <CheckBox Name="RemindInput" Margin="0,16,0,0" Content="到点提醒" VerticalContentAlignment="Center"/>
   <TextBlock Name="ErrorText" MinHeight="23" Foreground="#9F3A28" Margin="0,8,0,4" TextWrapping="Wrap"/>
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
    <Button Content="取消" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>

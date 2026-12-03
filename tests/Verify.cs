@@ -87,6 +87,60 @@ class Verify
         Check(Deliver(agenda, now).SequenceEqual(new[] { "legacy-pending" }),
             "legacy XML keeps IDs, schedules, and already notified reminders");
     }
+    static void VerifyRecurrence(string folder)
+    {
+        var path = Path.Combine(folder, "recurrence.xml");
+        var agenda = new Agenda(path);
+        var day1 = new DateTime(2026, 12, 1, 9, 0, 0);
+        var dailyId = agenda.Save(null, "每日站会", day1, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 });
+        Check(Deliver(agenda, day1).SequenceEqual(new[] { dailyId }), "recurring reminder fires on first occurrence");
+        Check(Deliver(new Agenda(path), day1.AddMinutes(5)).Length == 0, "recurring reminder deduplicates on reopen");
+
+        agenda.Complete(dailyId, true, day1.AddMinutes(10));
+        var reloaded = new Agenda(path);
+        var nextDaily = reloaded.Items.Single(e => e.Id == dailyId);
+        var completion = reloaded.Completions.Single(c => c.EntryId == dailyId);
+        Check(!nextDaily.Completed && !nextDaily.Notified && nextDaily.At == day1.AddDays(1)
+            && completion.ScheduledAt == day1 && completion.AdvancedToAt == day1.AddDays(1),
+            "completing recurring item records history and advances to next occurrence");
+        Check(Deliver(reloaded, day1.AddHours(2)).Length == 0, "completed occurrence does not refire on reopen");
+        Check(Deliver(reloaded, day1.AddDays(1)).SequenceEqual(new[] { dailyId }), "next occurrence fires on schedule");
+        Check(Deliver(new Agenda(path), day1.AddDays(1).AddMinutes(5)).Length == 0, "next occurrence deduplicates after reload");
+
+        // Rollback latest completion restores previous occurrence and notification state.
+        reloaded.UndoCompletion(completion.Id);
+        var rolledBack = new Agenda(path);
+        var restored = rolledBack.Items.Single(e => e.Id == dailyId);
+        Check(!rolledBack.Completions.Any(c => c.EntryId == dailyId) && restored.At == day1 && restored.Notified,
+            "undoing latest recurring completion restores previous occurrence and notified flag");
+
+        // Multi-day overdue catch-up prevents reminder storm.
+        rolledBack.Complete(dailyId, true, new DateTime(2026, 12, 5, 10, 0, 0));
+        Check(new Agenda(path).Items.Single(e => e.Id == dailyId).At == new DateTime(2026, 12, 6, 9, 0, 0),
+            "overdue recurring completion catches up past missed periods");
+
+        // Monthly anchor day preserved across Feb and across rename.
+        var jan31 = new DateTime(2026, 1, 31, 9, 0, 0);
+        var monthlyId = rolledBack.Save(null, "月末对账", jan31, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1 });
+        rolledBack.Complete(monthlyId, true, jan31.AddMinutes(30));
+        var feb = rolledBack.Items.Single(e => e.Id == monthlyId);
+        Check(feb.At == new DateTime(2026, 2, 28, 9, 0, 0), "monthly recurrence clamps Jan 31 to Feb 28");
+        rolledBack.Save(monthlyId, "月末财务对账", feb.At, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1 });
+        rolledBack.Complete(monthlyId, true, feb.At.AddMinutes(30));
+        Check(new Agenda(path).Items.Single(e => e.Id == monthlyId).At == new DateTime(2026, 3, 31, 9, 0, 0),
+            "monthly recurrence restores anchor day 31 in March after rename");
+
+        // Weekdays skips weekend.
+        var fri = new DateTime(2026, 12, 4, 9, 30, 0);
+        var wdId = rolledBack.Save(null, "工作日晨会", fri, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Weekdays, Interval = 1 });
+        rolledBack.Complete(wdId, true, fri.AddMinutes(5));
+        Check(new Agenda(path).Items.Single(e => e.Id == wdId).At == new DateTime(2026, 12, 7, 9, 30, 0),
+            "weekdays recurrence skips Saturday and Sunday");
+    }
     [STAThread]
     static int Main(string[] args)
     {
@@ -118,6 +172,7 @@ class Verify
             Check(agenda.Items.Count()==count,"blank title rejected");
             VerifyReminderRecovery(args[0],b);
             VerifyLegacyAgenda(args[0],b);
+            VerifyRecurrence(args[0]);
             var sample=new Agenda(Path.Combine(args[0],"sample.xml"));
             var today=DateTime.Today;
             sample.Complete(sample.Save(null,"整理本周项目清单",today.AddHours(9),false),true);
@@ -137,7 +192,8 @@ class Verify
             ((Button)page.FindName("Next")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(((StackPanel)page.FindName("Empty")).Visibility==Visibility.Visible,"week navigation / empty state");
             var editor=Planner.Layout("Editor.xaml");
-            Check(editor.FindName("SaveButton")!=null && editor.FindName("TimeInput")!=null,"editor layout");
+            Check(editor.FindName("SaveButton")!=null && editor.FindName("TimeInput")!=null
+                && editor.FindName("RepeatInput")!=null && editor.FindName("IntervalInput")!=null,"editor layout");
             var lines=CaptureDialog.Candidates("- [ ] 核对议程\n- [x] 上次已做\n1. 约时间\n\n☐ 联系设计师\n2026.12.01 样稿").Select(c=>c.Title).ToArray();
             Check(lines.SequenceEqual(new[]{"核对议程","约时间","联系设计师","2026.12.01 样稿"}),"extract open checklist lines and preserve dates");
             var capture=new CaptureDialog(sample);
@@ -183,6 +239,18 @@ class Verify
             var reopened = new Agenda(Path.Combine(args[0], "sample.xml"));
             Check(reopened.Items.Single(e => e.Id == unscheduled.Id).Completed &&
                 !Deliver(reopened, b).Contains(unscheduled.Id), "desktop completion suppresses a scheduled reminder after reopen");
+            var recurringId = sample.Save(null, "每日复盘", today.AddHours(18), true, false,
+                new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 });
+            desk.Refresh();
+            var recurringToggle = deskRows.Children.OfType<CheckBox>().Single(c => (string)c.Tag == recurringId);
+            recurringToggle.IsChecked = true;
+            recurringToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var afterDeskRecur = new Agenda(Path.Combine(args[0], "sample.xml"));
+            Check(afterDeskRecur.Completions.Any(c => c.EntryId == recurringId)
+                && afterDeskRecur.Items.Single(e => e.Id == recurringId).At > DateTime.Now,
+                "desktop completion of recurring item logs history and advances schedule");
+            ((Button)page.FindName("DoneView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((StackPanel)page.FindName("Rows")).Children.Count == 3, "done view shows recurring completion history alongside completed one-offs");
             return 0;
         }
         catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
