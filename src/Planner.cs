@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -9,6 +11,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace Shixu
 {
@@ -80,6 +83,7 @@ namespace Shixu
                 var capture = new CaptureDialog(agenda) { Owner = this };
                 if (capture.ShowDialog() == true) Pick("pending", day);
             };
+            Find<Button>("Export").Click += delegate { ExportBackup(); };
             Find<Button>("Dismiss").Click += delegate { Find<Border>("Notice").Visibility = Visibility.Collapsed; };
             timer.Interval = TimeSpan.FromSeconds(1);
             timer.Tick += delegate { CheckDue(); };
@@ -205,12 +209,14 @@ namespace Shixu
                 parts.Add(desc);
             }
             if (e.HasOccurrenceOverride) parts.Add("本次已改期");
+            if (e.IsTeamAssigned) parts.Add(e.Assignment.Describe());
             parts.Add(e.Completed ? "已完成" : !e.Reminder ? "无提醒" : e.Notified ? "已提醒" : "到点提醒");
             return String.Join("  ·  ", parts);
         }
         FrameworkElement Row(Entry e, bool daily)
         {
-            var grid = new Grid { Margin = new Thickness(0, 5, 0, 5) };
+            var outer = new StackPanel();
+            var grid = new Grid { Margin = new Thickness(0, 5, 0, e.IsTeamAssigned ? 2 : 5) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(daily ? 70 : 105) });
             grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -236,7 +242,35 @@ namespace Shixu
             var edit = new Button { Content = details, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 5, 8, 5), ToolTip = "编辑日程" };
             edit.Click += delegate { Edit(e); }; AutomationProperties.SetName(edit, "编辑 " + e.Title);
             Grid.SetColumn(edit, 2); grid.Children.Add(edit);
-            return new Border { Child = grid, BorderBrush = Color("#DFE7EE"), BorderThickness = new Thickness(0, 0, 0, 1) };
+            outer.Children.Add(grid);
+            if (e.IsTeamAssigned)
+            {
+                var pills = new WrapPanel { Margin = new Thickness(daily ? 105 : 140, 0, 8, 7) };
+                foreach (var member in e.Assignment.Members)
+                {
+                    var currentMember = member;
+                    var pill = new Button
+                    {
+                        Content = (currentMember.Completed ? "✓ " : "○ ") + currentMember.MemberId,
+                        FontSize = 12,
+                        Padding = new Thickness(8, 2, 8, 2),
+                        Margin = new Thickness(0, 0, 6, 4),
+                        Background = Color(currentMember.Completed ? "#D8F1F5" : "#EEF3F7"),
+                        Foreground = Color(currentMember.Completed ? "#0B607E" : "#3E5669"),
+                        ToolTip = currentMember.Completed ? "点击取消该成员完成" : "点击标记该成员完成"
+                    };
+                    AutomationProperties.SetName(pill, "成员状态 " + currentMember.MemberId);
+                    pill.Click += delegate
+                    {
+                        try { agenda.CompleteMember(e.Id, currentMember.MemberId, !currentMember.Completed, DateTime.Now); }
+                        catch (Exception ex) { Warn(ex.Message); }
+                        Paint();
+                    };
+                    pills.Children.Add(pill);
+                }
+                outer.Children.Add(pills);
+            }
+            return new Border { Child = outer, BorderBrush = Color("#DFE7EE"), BorderThickness = new Thickness(0, 0, 0, 1) };
         }
         FrameworkElement HistoryRow(CompletionRecord record, bool daily)
         {
@@ -263,11 +297,35 @@ namespace Shixu
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             details.Children.Add(title);
             string meta = "周期已完成  ·  完成于 " + record.CompletedAt.ToString("MM/dd HH:mm");
+            if (!String.IsNullOrWhiteSpace(record.CompletedBy)) meta += "  ·  " + record.CompletedBy;
             if (!String.IsNullOrWhiteSpace(record.Category) && record.Category != Entry.DefaultCategory)
                 meta = record.Category + "  ·  " + meta;
             details.Children.Add(Text(meta, 12, "#526D80"));
             Grid.SetColumn(details, 2); grid.Children.Add(details);
             return new Border { Child = grid, BorderBrush = Color("#DFE7EE"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        }
+        void ExportBackup()
+        {
+            var dlg = new SaveFileDialog
+            {
+                Title = "导出时序日程簿",
+                FileName = "shixu-backup-" + DateTime.Now.ToString("yyyyMMdd"),
+                Filter = "Markdown 清单 (*.md)|*.md|JSON 数据 (*.json)|*.json|XML 完整备份 (*.xml)|*.xml"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                var snapshot = agenda.ExportSnapshot();
+                string ext = (Path.GetExtension(dlg.FileName) ?? "").ToLowerInvariant();
+                if (ext == ".xml")
+                    new XmlAgendaStore(dlg.FileName).Save(snapshot);
+                else if (ext == ".json")
+                    File.WriteAllText(dlg.FileName, AgendaTransfer.ExportJson(snapshot), new UTF8Encoding(false));
+                else
+                    File.WriteAllText(dlg.FileName, AgendaTransfer.ExportMarkdown(snapshot), new UTF8Encoding(false));
+                Warn("已导出至 " + dlg.FileName);
+            }
+            catch (Exception ex) { Warn("导出失败：" + ex.Message); }
         }
         void Warn(string message)
         {
@@ -367,6 +425,9 @@ namespace Shixu
             var repeat = (ComboBox)editor.FindName("RepeatInput");
             var calendarBox = (ComboBox)editor.FindName("CalendarInput");
             var intervalBox = (TextBox)editor.FindName("IntervalInput");
+            var teamFields = (Grid)editor.FindName("TeamFields");
+            var teamMode = (ComboBox)editor.FindName("TeamModeInput");
+            var teamMembers = (TextBox)editor.FindName("TeamMembersInput");
             var occurrenceOnly = (CheckBox)editor.FindName("OccurrenceOnlyInput");
             var deleteButton = (Button)editor.FindName("DeleteButton");
 
@@ -378,6 +439,8 @@ namespace Shixu
                 fields.IsEnabled = scheduled;
                 remind.IsEnabled = !onlyOnce && scheduled;
                 repeatFields.IsEnabled = !onlyOnce && scheduled;
+                teamFields.IsEnabled = !onlyOnce;
+                teamMembers.IsEnabled = !onlyOnce && teamMode.SelectedIndex > 0;
                 bool isMonthlyOrYearly = repeat.SelectedIndex == (int)RecurrenceFrequency.Monthly
                     || repeat.SelectedIndex == (int)RecurrenceFrequency.Yearly;
                 calendarBox.IsEnabled = !onlyOnce && scheduled && isMonthlyOrYearly;
@@ -389,12 +452,17 @@ namespace Shixu
             repeat.SelectedIndex = existing != null && existing.IsRecurring ? (int)existing.Recurrence.Frequency : 0;
             calendarBox.SelectedIndex = existing != null && existing.IsRecurring && existing.Recurrence.IsLunar ? 1 : 0;
             intervalBox.Text = existing != null && existing.IsRecurring ? existing.Recurrence.NormalizedInterval.ToString(CultureInfo.InvariantCulture) : "1";
+            teamMode.SelectedIndex = existing != null && existing.IsTeamAssigned ? (int)existing.Assignment.Mode : 0;
+            teamMembers.Text = existing != null && existing.IsTeamAssigned
+                ? String.Join("、", existing.Assignment.Members.Select(m => m.MemberId))
+                : "";
             categoryBox.Text = existing != null ? existing.EffectiveCategory : (String.IsNullOrEmpty(selectedCategory) ? Entry.DefaultCategory : selectedCategory);
             if (existing != null && existing.IsRecurring) occurrenceOnly.Visibility = Visibility.Visible;
             if (existing != null) deleteButton.Visibility = Visibility.Visible;
             syncEnabled();
             schedule.Click += delegate { syncEnabled(); };
             repeat.SelectionChanged += delegate { syncEnabled(); };
+            teamMode.SelectionChanged += delegate { syncEnabled(); };
             occurrenceOnly.Click += delegate { syncEnabled(); };
 
             var at = existing != null && !existing.Unscheduled ? existing.At : (view == "day" ? day : DateTime.Today).Add(DateTime.Now.AddMinutes(10).TimeOfDay);
@@ -444,7 +512,13 @@ namespace Shixu
                             Calendar = calendarBox.SelectedIndex == 1 ? "Lunar" : "Gregorian"
                         };
                     }
-                    agenda.Save(existing == null ? null : existing.Id, name.Text, saved, remind.IsChecked == true, !scheduled, rule, categoryBox.Text);
+                    var mode = (TeamCompletionMode)teamMode.SelectedIndex;
+                    var parsedMembers = TeamAssignment.ParseMemberList(teamMembers.Text);
+                    if (mode != TeamCompletionMode.Single)
+                        TeamAssignment.Normalize(mode, parsedMembers, existing == null ? null : existing.Assignment);
+                    string savedId = agenda.Save(existing == null ? null : existing.Id, name.Text, saved, remind.IsChecked == true, !scheduled, rule, categoryBox.Text);
+                    if (mode != TeamCompletionMode.Single || (existing != null && existing.IsTeamAssigned))
+                        agenda.SetAssignment(savedId, mode, parsedMembers);
                     dlg.DialogResult = true;
                 }
                 catch (Exception ex) { error.Text = ex.Message; }

@@ -9,9 +9,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Recurrence.cs" Link="src\Recurrence.cs" />
+    <Compile Include="..\..\src\TeamAssignment.cs" Link="src\TeamAssignment.cs" />
     <Compile Include="..\..\src\TodoExtractor.cs" Link="src\TodoExtractor.cs" />
     <Compile Include="..\..\src\AgendaStore.cs" Link="src\AgendaStore.cs" />
     <Compile Include="..\..\src\Agenda.cs" Link="src\Agenda.cs" />
+    <Compile Include="..\..\src\AgendaTransfer.cs" Link="src\AgendaTransfer.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
 </Project>

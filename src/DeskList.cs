@@ -56,6 +56,7 @@ namespace Shixu
                 parts.Add(desc);
             }
             if (entry.HasOccurrenceOverride) parts.Add("已改期");
+            if (entry.IsTeamAssigned) parts.Add(entry.Assignment.Describe());
             return String.Join("  ·  ", parts);
         }
         public void Refresh()

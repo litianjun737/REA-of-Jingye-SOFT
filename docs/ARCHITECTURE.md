@@ -14,8 +14,9 @@
 | 个人周期事项（公历 + 农历 + 历史 + 撤回） | 手册支持公历/农历周期；细节待实测 | ✅ 共享 `tests/spec-vectors.json` | ✅ `Recurrence.cs` + `CompletionRecord` |
 | 单次实例改期覆写（仅改本次） | 待实测 | ✅ `occurrences` 覆写记录 | ✅ `Entry.BaseAt` + `RescheduleOccurrence` |
 | 分类隔离与快捷搜索 | 手册支持多分类 | ✅ `categories` 外键隔离 | ✅ `Entry.Category` + `Agenda.Search` |
-| 团队指派（任一完成 / 全员完成） | 手册已载明规则 | ✅ SQLite 成员聚合验通过 | ⏳ 后续阶段（设计就绪） |
-| 本地物理存储格式 | 3 份 `.jyq` 未匹配标准 SQLite 头（用途待证） | 内存 SQLite（关系验证） | `IAgendaStore` → `XmlAgendaStore`（兼容 v1 `<ArrayOfEntry>` 与 v2/v3 `<AgendaBook>`） |
+| 团队指派（任一完成 / 全员完成） | 手册已载明规则 | ✅ SQLite 成员聚合验通过 | ✅ `TeamAssignment.cs` + 周期重置 + 主窗口成员胶囊 |
+| 导入导出与跨存储迁移 | 手册支持导出/云同步 | ✅ `tests/spec-vectors.json` 共用 | ✅ `AgendaTransfer.cs`（MD/JSON/XML）+ `tools/migrate-xml-sqlite.mjs` 双向无损回环 |
+| 本地物理存储格式 | 3 份 `.jyq` 未匹配标准 SQLite 头（用途待证） | 内存 SQLite（关系验证） | `IAgendaStore` → `XmlAgendaStore`（兼容 v1–v4 XML）+ SQLite 双向迁移桥接 |
 
 ---
 
@@ -157,11 +158,14 @@ flowchart TD
 | 路径 | 职责 | 平台依赖 |
 | --- | --- | --- |
 | `src/Recurrence.cs` | 公历/农历周期规则、锚定日计算与农历日期格式化 | 纯 C# 5.0（无 UI） |
+| `src/TeamAssignment.cs` | 团队指派（`Any`/`All` 成员聚合、成员列表解析与校验） | 纯 C# 5.0（无 UI） |
 | `src/TodoExtractor.cs` | 文本逐行待办提取与行动项识别 | 纯 C# 5.0（无 UI） |
 | `src/AgendaStore.cs` | `IAgendaStore` 接口、`XmlAgendaStore`、`InMemoryAgendaStore` | 纯 C# 5.0（无 UI） |
-| `src/Agenda.cs` | 核心领域状态机（条目、分类、搜索、改期覆写、完成历史、投递去重） | 纯 C# 5.0（无 UI） |
-| `src/Planner.cs` / `DeskList.cs` / `CaptureDialog.cs` / `App.cs` | Windows WPF 主窗口、透明浮窗、提取弹窗与单实例入口 | Windows WPF |
+| `src/Agenda.cs` | 核心领域状态机（条目、分类、搜索、改期覆写、团队指派、完成历史、合并与投递去重） | 纯 C# 5.0（无 UI） |
+| `src/AgendaTransfer.cs` | 零依赖 Markdown / JSON 导出与跨 `IAgendaStore` 幂等迁移 | 纯 C# 5.0（无 UI） |
+| `src/Planner.cs` / `DeskList.cs` / `CaptureDialog.cs` / `App.cs` | Windows WPF 主窗口、透明浮窗、提取弹窗、成员交互与导出备份 | Windows WPF |
+| `tools/migrate-xml-sqlite.mjs` | `AgendaBook` XML ↔ 磁盘 SQLite `.db` 双向无损迁移桥接工具 | Node.js 22+ |
 | `tests/spec-vectors.json` | 跨语言机器可读规范向量（C# 核心与 Node 模型共用） | 无 |
-| `tests/CoreTests/` | 跨平台核心层测试（锁定 C# 5.0） | 任意平台 .NET SDK |
+| `tests/CoreTests/` | 跨平台核心层测试（锁定 C# 5.0，含 XML→SQLite→XML 实测回环） | 任意平台 .NET SDK |
 | `research/verify-model.mjs` | 独立 SQLite 概念关系验证（分类、浮窗、周期、团队聚合、投递去重） | Node.js 22+ |
 | `tests/Verify.cs` + `build.ps1` | Windows 原生编译、WPF 验收与离屏截图 | Windows .NET Framework |

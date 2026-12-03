@@ -163,6 +163,17 @@ class Verify
         Check(afterOverride.Search("春节", "个人").Single().Id == lunarId, "category and keyword search works");
         afterOverride.Delete(lunarId);
         Check(!new Agenda(path).Items.Any(e => e.Id == lunarId), "delete removes entry from disk");
+
+        // Team assignment Any/All and Markdown/JSON export.
+        var teamId = afterOverride.Save(null, "发版评审", wed, true, false, null, "工作");
+        afterOverride.SetAssignment(teamId, TeamCompletionMode.All, new[] { "张三", "李四" });
+        afterOverride.CompleteMember(teamId, "张三", true, wed.AddMinutes(5));
+        Check(!new Agenda(path).Items.Single(e => e.Id == teamId).Completed, "team All stays pending until all complete");
+        afterOverride.CompleteMember(teamId, "李四", true, wed.AddMinutes(10));
+        Check(new Agenda(path).Items.Single(e => e.Id == teamId).Completed, "team All completes when final member completes");
+        var exportedMd = AgendaTransfer.ExportMarkdown(afterOverride.ExportSnapshot());
+        var exportedJson = AgendaTransfer.ExportJson(afterOverride.ExportSnapshot());
+        Check(exportedMd.Contains("发版评审") && exportedJson.Contains("\"entries\""), "Markdown and JSON export produce output");
     }
     [STAThread]
     static int Main(string[] args)
@@ -207,7 +218,7 @@ class Verify
             planner.Content=null;
             page.Language=XmlLanguage.GetLanguage("zh-CN");
             Check(((StackPanel)page.FindName("Rows")).Children.Count==4,"day view shows four fixtures");
-            Check(page.FindName("CategoryFilter")!=null && page.FindName("SearchInput")!=null,"main layout has category filter and search");
+            Check(page.FindName("CategoryFilter")!=null && page.FindName("SearchInput")!=null && page.FindName("Export")!=null,"main layout has category filter, search, and export");
             Snapshot(page,Path.Combine(args[1],"preview.png"),960,625);
             ((Button)page.FindName("DoneView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(((StackPanel)page.FindName("Rows")).Children.Count==1,"completed view");
@@ -219,6 +230,7 @@ class Verify
             Check(editor.FindName("SaveButton")!=null && editor.FindName("TimeInput")!=null
                 && editor.FindName("RepeatInput")!=null && editor.FindName("IntervalInput")!=null
                 && editor.FindName("CategoryInput")!=null && editor.FindName("CalendarInput")!=null
+                && editor.FindName("TeamModeInput")!=null && editor.FindName("TeamMembersInput")!=null
                 && editor.FindName("OccurrenceOnlyInput")!=null && editor.FindName("DeleteButton")!=null,"editor layout");
             var lines=CaptureDialog.Candidates("- [ ] 核对议程\n- [x] 上次已做\n1. 约时间\n\n☐ 联系设计师\n2026.12.01 样稿").Select(c=>c.Title).ToArray();
             Check(lines.SequenceEqual(new[]{"核对议程","约时间","联系设计师","2026.12.01 样稿"}),"extract open checklist lines and preserve dates");

@@ -43,6 +43,21 @@
     <TextBox Name="IntervalInput" MaxLength="3" Padding="6,4" Height="32" Text="1" BorderBrush="#91A9BA"/>
    </StackPanel>
   </Grid>
+  <Grid Name="TeamFields" Margin="0,12,0,0">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+   <StackPanel Margin="0,0,10,0">
+    <Label Content="指派模式" Target="{Binding ElementName=TeamModeInput}" Padding="0,0,0,5"/>
+    <ComboBox Name="TeamModeInput" Height="32" SelectedIndex="0" VerticalContentAlignment="Center">
+     <ComboBoxItem Content="个人事项"/>
+     <ComboBoxItem Content="团队·任一完成"/>
+     <ComboBoxItem Content="团队·全员完成"/>
+    </ComboBox>
+   </StackPanel>
+   <StackPanel Grid.Column="1">
+    <Label Content="指派成员（顿号/逗号分隔）" Target="{Binding ElementName=TeamMembersInput}" Padding="0,0,0,5"/>
+    <TextBox Name="TeamMembersInput" Padding="6,4" Height="32" BorderBrush="#91A9BA" AutomationProperties.Name="指派成员"/>
+   </StackPanel>
+  </Grid>
   <CheckBox Name="OccurrenceOnlyInput" Margin="0,12,0,0" Content="仅修改本次时间（后续周期保持原排期）" Visibility="Collapsed" VerticalContentAlignment="Center"/>
   <CheckBox Name="RemindInput" Margin="0,14,0,0" Content="到点提醒" VerticalContentAlignment="Center"/>
   <TextBlock Name="ErrorText" MinHeight="23" Foreground="#9F3A28" Margin="0,8,0,4" TextWrapping="Wrap"/>

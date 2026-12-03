@@ -20,6 +20,7 @@ namespace Shixu
         public bool Notified { get; set; }
         public bool Unscheduled { get; set; }
         public RecurrenceRule Recurrence { get; set; }
+        public TeamAssignment Assignment { get; set; }
 
         [XmlIgnore]
         public bool IsRecurring
@@ -34,6 +35,12 @@ namespace Shixu
         }
 
         [XmlIgnore]
+        public bool IsTeamAssigned
+        {
+            get { return Assignment != null && Assignment.IsActive; }
+        }
+
+        [XmlIgnore]
         public string EffectiveCategory
         {
             get { return String.IsNullOrWhiteSpace(Category) ? DefaultCategory : Category.Trim(); }
@@ -43,6 +50,7 @@ namespace Shixu
         {
             var copy = (Entry)MemberwiseClone();
             if (copy.Recurrence != null) copy.Recurrence = copy.Recurrence.Copy();
+            if (copy.Assignment != null) copy.Assignment = copy.Assignment.Copy();
             return copy;
         }
     }
@@ -59,6 +67,7 @@ namespace Shixu
         public DateTime CompletedAt { get; set; }
         public DateTime AdvancedToAt { get; set; }
         public bool PreviousNotified { get; set; }
+        public string CompletedBy { get; set; }
 
         public CompletionRecord Copy()
         {
@@ -74,7 +83,7 @@ namespace Shixu
 
         public AgendaBook()
         {
-            Version = 3;
+            Version = 4;
             Entries = new List<Entry>();
             Completions = new List<CompletionRecord>();
         }
@@ -117,17 +126,17 @@ namespace Shixu
             }
             items = book.Entries;
             completions = book.Completions;
-            ValidateLoadedData();
+            ValidateData(items, completions);
         }
 
-        void ValidateLoadedData()
+        static void ValidateData(List<Entry> entryList, List<CompletionRecord> completionList)
         {
-            if (items == null || completions == null)
+            if (entryList == null || completionList == null)
                 throw new InvalidDataException("日程文件中存在无效记录。");
-            if (items.Any(e => e == null || String.IsNullOrWhiteSpace(e.Id) || String.IsNullOrWhiteSpace(e.Title))
-                || items.GroupBy(e => e.Id).Any(g => g.Count() > 1))
+            if (entryList.Any(e => e == null || String.IsNullOrWhiteSpace(e.Id) || String.IsNullOrWhiteSpace(e.Title))
+                || entryList.GroupBy(e => e.Id).Any(g => g.Count() > 1))
                 throw new InvalidDataException("日程文件中存在无效记录。");
-            foreach (var e in items)
+            foreach (var e in entryList)
             {
                 e.Category = NormalizeCategory(e.Category, true);
                 if (e.Unscheduled)
@@ -152,11 +161,32 @@ namespace Shixu
                 {
                     e.BaseAt = DateTime.MinValue;
                 }
+                if (e.Assignment != null)
+                {
+                    if (e.Assignment.Mode == TeamCompletionMode.Single || e.Assignment.Members == null || e.Assignment.Members.Count == 0)
+                    {
+                        e.Assignment = null;
+                    }
+                    else
+                    {
+                        try
+                        {
+                            e.Assignment = TeamAssignment.Normalize(
+                                e.Assignment.Mode,
+                                e.Assignment.Members.Where(m => m != null).Select(m => m.MemberId),
+                                e.Assignment);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            throw new InvalidDataException("日程文件中存在无效的团队指派：" + ex.Message, ex);
+                        }
+                    }
+                }
             }
-            if (completions.Any(c => c == null || String.IsNullOrWhiteSpace(c.Id) || String.IsNullOrWhiteSpace(c.EntryId) || String.IsNullOrWhiteSpace(c.Title))
-                || completions.GroupBy(c => c.Id).Any(g => g.Count() > 1))
+            if (completionList.Any(c => c == null || String.IsNullOrWhiteSpace(c.Id) || String.IsNullOrWhiteSpace(c.EntryId) || String.IsNullOrWhiteSpace(c.Title))
+                || completionList.GroupBy(c => c.Id).Any(g => g.Count() > 1))
                 throw new InvalidDataException("日程文件中存在无效的完成记录。");
-            foreach (var c in completions)
+            foreach (var c in completionList)
             {
                 c.Category = NormalizeCategory(c.Category, true);
             }
@@ -176,7 +206,7 @@ namespace Shixu
 
         void Commit(List<Entry> nextItems, List<CompletionRecord> nextCompletions)
         {
-            var book = new AgendaBook { Version = 3, Entries = nextItems, Completions = nextCompletions };
+            var book = new AgendaBook { Version = 4, Entries = nextItems, Completions = nextCompletions };
             store.Save(book);
             items = nextItems;
             completions = nextCompletions;
@@ -188,6 +218,49 @@ namespace Shixu
             var found = list.SingleOrDefault(x => x.Id == id);
             if (found == null) throw new KeyNotFoundException("未找到指定的日程条目。");
             return found;
+        }
+
+        public AgendaBook ExportSnapshot()
+        {
+            return new AgendaBook
+            {
+                Version = 4,
+                Entries = Items.ToList(),
+                Completions = Completions.ToList()
+            };
+        }
+
+        public int MergeFrom(AgendaBook incoming)
+        {
+            if (incoming == null) throw new ArgumentNullException("incoming");
+            var incomingEntries = incoming.Entries == null ? new List<Entry>() : incoming.Entries.Select(e => e == null ? null : e.Copy()).ToList();
+            var incomingCompletions = incoming.Completions == null ? new List<CompletionRecord>() : incoming.Completions.Select(c => c == null ? null : c.Copy()).ToList();
+            ValidateData(incomingEntries, incomingCompletions);
+
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var existingEntryIds = new HashSet<string>(nextItems.Select(e => e.Id), StringComparer.Ordinal);
+            var existingCompIds = new HashSet<string>(nextCompletions.Select(c => c.Id), StringComparer.Ordinal);
+            int added = 0;
+
+            foreach (var e in incomingEntries)
+            {
+                if (existingEntryIds.Add(e.Id))
+                {
+                    nextItems.Add(e);
+                    added++;
+                }
+            }
+            foreach (var c in incomingCompletions)
+            {
+                if (existingCompIds.Add(c.Id))
+                {
+                    nextCompletions.Add(c);
+                    added++;
+                }
+            }
+            if (added > 0) Commit(nextItems, nextCompletions);
+            return added;
         }
 
         public string Save(string id, string title, DateTime at, bool reminder, bool unscheduled = false, RecurrenceRule recurrence = null, string category = null)
@@ -233,6 +306,57 @@ namespace Shixu
             return e.Id;
         }
 
+        public void SetAssignment(string id, TeamCompletionMode mode, IEnumerable<string> members)
+        {
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            entry.Assignment = TeamAssignment.Normalize(mode, members, entry.Assignment);
+            if (!entry.IsRecurring && entry.IsTeamAssigned)
+            {
+                entry.Completed = entry.Assignment.IsSatisfied();
+            }
+            Commit(nextItems, nextCompletions);
+        }
+
+        public void CompleteMember(string id, string memberId, bool completed, DateTime? completedAt = null)
+        {
+            if (String.IsNullOrWhiteSpace(memberId))
+                throw new ArgumentException("成员标识不能为空。");
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            if (!entry.IsTeamAssigned)
+                throw new InvalidOperationException("该条目未设置团队指派。");
+            string targetId = memberId.Trim();
+            var member = entry.Assignment.Members.SingleOrDefault(m => String.Equals(m.MemberId, targetId, StringComparison.Ordinal));
+            if (member == null)
+                throw new KeyNotFoundException("未找到指定的指派成员：" + targetId);
+
+            DateTime recordedAt = DateTime.SpecifyKind(completedAt.HasValue ? completedAt.Value : DateTime.Now, DateTimeKind.Unspecified);
+            member.Completed = completed;
+            member.CompletedAt = completed ? recordedAt : DateTime.MinValue;
+
+            if (!entry.IsRecurring)
+            {
+                entry.Completed = entry.Assignment.IsSatisfied();
+                Commit(nextItems, nextCompletions);
+                return;
+            }
+
+            if (entry.Assignment.IsSatisfied())
+            {
+                string completedBy = String.Join("、", entry.Assignment.Members.Where(m => m.Completed).Select(m => m.MemberId));
+                AdvanceRecurringEntry(entry, nextCompletions, completedAt, completedBy);
+                foreach (var m in entry.Assignment.Members)
+                {
+                    m.Completed = false;
+                    m.CompletedAt = DateTime.MinValue;
+                }
+            }
+            Commit(nextItems, nextCompletions);
+        }
+
         public void RescheduleOccurrence(string id, DateTime newAt)
         {
             var nextItems = Items.ToList();
@@ -249,18 +373,8 @@ namespace Shixu
             Commit(nextItems, nextCompletions);
         }
 
-        public void Complete(string id, bool completed, DateTime? completedAt = null)
+        static void AdvanceRecurringEntry(Entry entry, List<CompletionRecord> nextCompletions, DateTime? completedAt, string completedBy)
         {
-            var nextItems = Items.ToList();
-            var nextCompletions = Completions.ToList();
-            var entry = FindEntry(nextItems, id);
-            if (!entry.IsRecurring)
-            {
-                entry.Completed = completed;
-                Commit(nextItems, nextCompletions);
-                return;
-            }
-            if (!completed) return;
             DateTime scheduledAt = entry.At;
             bool wasOverridden = entry.HasOccurrenceOverride;
             DateTime seriesSlot = wasOverridden ? entry.BaseAt : entry.At;
@@ -277,12 +391,36 @@ namespace Shixu
                 WasOverridden = wasOverridden,
                 CompletedAt = recordedAt,
                 AdvancedToAt = nextAt,
-                PreviousNotified = entry.Notified
+                PreviousNotified = entry.Notified,
+                CompletedBy = completedBy
             });
             entry.At = nextAt;
             entry.BaseAt = DateTime.MinValue;
             entry.Notified = false;
             entry.Completed = false;
+        }
+
+        public void Complete(string id, bool completed, DateTime? completedAt = null)
+        {
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            if (!entry.IsRecurring)
+            {
+                entry.Completed = completed;
+                Commit(nextItems, nextCompletions);
+                return;
+            }
+            if (!completed) return;
+            AdvanceRecurringEntry(entry, nextCompletions, completedAt, null);
+            if (entry.IsTeamAssigned)
+            {
+                foreach (var m in entry.Assignment.Members)
+                {
+                    m.Completed = false;
+                    m.CompletedAt = DateTime.MinValue;
+                }
+            }
             Commit(nextItems, nextCompletions);
         }
 
@@ -344,7 +482,8 @@ namespace Shixu
                 (cat == null || String.Equals(e.EffectiveCategory, cat, StringComparison.Ordinal)) &&
                 (query.Length == 0
                     || e.Title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-                    || e.EffectiveCategory.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))
+                    || e.EffectiveCategory.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || (e.IsTeamAssigned && e.Assignment.Members.Any(m => m.MemberId.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))))
                 .Select(e => e.Copy())
                 .ToList();
         }

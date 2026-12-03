@@ -268,7 +268,140 @@ class CoreTests
                 Check(undone.At == overriddenTo && undone.BaseAt == seriesSlot && undone.HasOccurrenceOverride,
                     "spec-vector undo restores overridden At and BaseAt: " + name);
             }
+
+            foreach (var item in doc.RootElement.GetProperty("teamCompletion").EnumerateArray())
+            {
+                string name = item.GetProperty("name").GetString();
+                string modeStr = item.GetProperty("mode").GetString();
+                var mode = String.Equals(modeStr, "any", StringComparison.OrdinalIgnoreCase)
+                    ? TeamCompletionMode.Any
+                    : TeamCompletionMode.All;
+                var members = item.GetProperty("members").EnumerateArray().Select(m => m.GetString()).ToList();
+                var completedMembers = item.GetProperty("completedMembers").EnumerateArray().Select(m => m.GetString()).ToList();
+                bool expectedCompleted = item.GetProperty("expectedEntryCompleted").GetBoolean();
+
+                var store = new InMemoryAgendaStore();
+                var agenda = new Agenda(store);
+                var id = agenda.Save(null, name, new DateTime(2026, 12, 5, 10, 0, 0), true, false, null, "工作");
+                agenda.SetAssignment(id, mode, members);
+                foreach (var m in completedMembers)
+                    agenda.CompleteMember(id, m, true, new DateTime(2026, 12, 5, 10, 5, 0));
+                var actual = new Agenda(store).Items.Single(e => e.Id == id).Completed;
+                Check(actual == expectedCompleted, "spec-vector teamCompletion: " + name);
+            }
         }
+    }
+
+    static void VerifyTeamAssignments(string dir)
+    {
+        var path = Path.Combine(dir, "team.xml");
+        var agenda = new Agenda(path);
+        var day1 = new DateTime(2026, 12, 1, 9, 0, 0);
+
+        // One-off Any mode: check -> completes & suppresses reminder; uncheck -> reopens
+        var anyId = agenda.Save(null, "值班巡检", day1, true, false, null, "运维");
+        agenda.SetAssignment(anyId, TeamCompletionMode.Any, new[] { "张三", "李四" });
+        Check(agenda.Search("李四", null).Single().Id == anyId, "Search finds entry by assigned member name");
+        agenda.CompleteMember(anyId, "张三", true, day1.AddMinutes(-5));
+        var afterAny = new Agenda(path);
+        Check(afterAny.Items.Single(e => e.Id == anyId).Completed && Deliver(afterAny, day1).Length == 0,
+            "team Any completion marks entry done and suppresses reminder");
+        afterAny.CompleteMember(anyId, "张三", false, day1);
+        Check(!new Agenda(path).Items.Single(e => e.Id == anyId).Completed,
+            "unchecking sole completed member in Any mode reopens entry");
+
+        // Recurring All mode: partial stays on day1, final member logs CompletedBy, advances to day2, resets members
+        var recId = afterAny.Save(null, "版本发布检查", day1, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 }, "工作");
+        afterAny.SetAssignment(recId, TeamCompletionMode.All, new[] { "开发A", "测试B" });
+        afterAny.CompleteMember(recId, "开发A", true, day1.AddMinutes(10));
+        var mid = new Agenda(path);
+        var midEntry = mid.Items.Single(e => e.Id == recId);
+        Check(midEntry.At == day1 && midEntry.Assignment.CompletedCount() == 1 && !mid.Completions.Any(c => c.EntryId == recId),
+            "recurring team All partial completion keeps current occurrence and persists member state");
+        mid.CompleteMember(recId, "测试B", true, day1.AddMinutes(20));
+        var next = new Agenda(path);
+        var nextEntry = next.Items.Single(e => e.Id == recId);
+        var comp = next.Completions.Single(c => c.EntryId == recId);
+        Check(nextEntry.At == day1.AddDays(1) && nextEntry.Assignment.CompletedCount() == 0
+            && comp.CompletedBy == "开发A、测试B",
+            "recurring team All full completion logs CompletedBy, advances cycle, and resets member progress");
+
+        // Validation guards
+        Check(Throws<ArgumentException>(delegate { next.SetAssignment(recId, TeamCompletionMode.All, new string[0]); }),
+            "empty team member list rejected");
+        Check(Throws<KeyNotFoundException>(delegate { next.CompleteMember(recId, "未知成员", true); }),
+            "unknown team member rejected");
+    }
+
+    static void VerifyTransferAndXmlSqliteRoundTrip(string dir)
+    {
+        var xmlIn = Path.Combine(dir, "rich-in.xml");
+        var agenda = new Agenda(xmlIn);
+        var d1 = new DateTime(2026, 3, 18, 9, 0, 0); // 2026 正月三十
+        var id1 = agenda.Save(null, "农历月度 <复盘> & \"总结\"", d1, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Monthly, Interval = 1, Calendar = "Lunar" }, "工作");
+        agenda.SetAssignment(id1, TeamCompletionMode.All, new[] { "张三", "李四" });
+        agenda.CompleteMember(id1, "张三", true, d1.AddMinutes(5));
+        agenda.RescheduleOccurrence(id1, new DateTime(2026, 3, 19, 14, 0, 0));
+
+        var id2 = agenda.Save(null, "每日例会", new DateTime(2026, 12, 1, 9, 0, 0), true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 }, "工作");
+        agenda.Complete(id2, true, new DateTime(2026, 12, 1, 9, 15, 0));
+
+        var snapshot = agenda.ExportSnapshot();
+        var md = AgendaTransfer.ExportMarkdown(snapshot);
+        Check(md.Contains("## 工作") && md.Contains("农历每月") && md.Contains("全员完成 (1/2)") && md.Contains("## 周期完成历史"),
+            "ExportMarkdown includes categories, lunar metadata, team progress, and completion history");
+
+        var json = AgendaTransfer.ExportJson(snapshot);
+        using (var parsed = JsonDocument.Parse(json))
+        {
+            Check(parsed.RootElement.GetProperty("entries").GetArrayLength() == 2
+                && parsed.RootElement.GetProperty("completions").GetArrayLength() == 1
+                && parsed.RootElement.GetProperty("entries")[0].GetProperty("title").GetString() == "农历月度 <复盘> & \"总结\"",
+                "ExportJson produces valid escaped UTF-8 JSON");
+        }
+
+        // Idempotent MergeFrom & Migrate
+        var targetStore = new InMemoryAgendaStore();
+        int firstMerge = AgendaTransfer.Migrate(new XmlAgendaStore(xmlIn), targetStore);
+        int secondMerge = AgendaTransfer.Migrate(new XmlAgendaStore(xmlIn), targetStore);
+        Check(firstMerge == 3 && secondMerge == 0, "AgendaTransfer.Migrate and MergeFrom are idempotent");
+
+        // End-to-end XML -> SQLite -> XML round-trip via tools/migrate-xml-sqlite.mjs
+        var toolPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "tools", "migrate-xml-sqlite.mjs"));
+        if (!File.Exists(toolPath))
+            toolPath = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "tools", "migrate-xml-sqlite.mjs"));
+        Check(File.Exists(toolPath), "tools/migrate-xml-sqlite.mjs located");
+
+        var xmlOut = Path.Combine(dir, "rich-out.xml");
+        var psi = new System.Diagnostics.ProcessStartInfo("node", "\"" + toolPath + "\" roundtrip \"" + xmlIn + "\" \"" + xmlOut + "\"")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        using (var proc = System.Diagnostics.Process.Start(psi))
+        {
+            proc.WaitForExit();
+            string err = proc.StandardError.ReadToEnd();
+            Check(proc.ExitCode == 0, "XML -> SQLite -> XML bridge exits cleanly: " + err);
+        }
+
+        var reloaded = new Agenda(xmlOut);
+        var r1 = reloaded.Items.Single(e => e.Id == id1);
+        var r2 = reloaded.Items.Single(e => e.Id == id2);
+        var rc = reloaded.Completions.Single(c => c.EntryId == id2);
+        Check(r1.Title == "农历月度 <复盘> & \"总结\""
+            && r1.Category == "工作"
+            && r1.At == new DateTime(2026, 3, 19, 14, 0, 0)
+            && r1.BaseAt == d1
+            && r1.Recurrence.IsLunar && r1.Recurrence.AnchorDay == 30
+            && r1.IsTeamAssigned && r1.Assignment.Mode == TeamCompletionMode.All && r1.Assignment.CompletedCount() == 1
+            && r2.At == new DateTime(2026, 12, 2, 9, 0, 0)
+            && rc.ScheduledAt == new DateTime(2026, 12, 1, 9, 0, 0),
+            "XML -> SQLite -> XML round-trip preserves every field losslessly");
     }
 
     static void VerifyLunarAndValidation()
@@ -375,6 +508,8 @@ class CoreTests
             VerifySharedSpecVectors();
             VerifyLunarAndValidation();
             VerifyRecurringLifecycleCategorySearchDelete(tempDir);
+            VerifyTeamAssignments(tempDir);
+            VerifyTransferAndXmlSqliteRoundTrip(tempDir);
             Console.WriteLine("ALL " + passed + " CORE CHECKS PASSED");
             return 0;
         }
