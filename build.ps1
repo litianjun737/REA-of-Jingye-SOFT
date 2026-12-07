@@ -9,10 +9,13 @@ $common = @('/nologo','/optimize+','/codepage:65001','/reference:System.Xaml.dll
     "/reference:$framework\WPF\WindowsBase.dll",
     '/resource:src\Main.xaml,Main.xaml','/resource:src\Editor.xaml,Editor.xaml',
     '/resource:src\Capture.xaml,Capture.xaml','/resource:src\Desk.xaml,Desk.xaml')
-$sources = @('src\Agenda.cs','src\Planner.cs','src\DeskList.cs','src\CaptureDialog.cs')
+# 源码按目录递归纳入，新增文件不必再登记到清单里。
+$entry = Join-Path $PSScriptRoot 'src\App.cs'
+$sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Recurse -Filter '*.cs' |
+    Where-Object { $_.FullName -ne $entry } | Sort-Object FullName | ForEach-Object { $_.FullName })
 $output = Join-Path $PSScriptRoot 'dist'
 $null = New-Item -ItemType Directory -Path $output -Force
-& $compiler @common '/target:winexe' "/out:$output\Shixu.exe" @sources 'src\App.cs'
+& $compiler @common '/target:winexe' "/out:$output\Shixu.exe" @sources $entry
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
 if ($Verify) {
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('ShixuQA-' + [guid]::NewGuid().ToString('N'))
