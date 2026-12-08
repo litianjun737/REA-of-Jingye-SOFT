@@ -49,7 +49,7 @@
     </Grid>
   </Border>
   <Grid Grid.Column="1" Margin="32,26,32,20">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel LastChildFill="True">
       <Button Name="Add" DockPanel.Dock="Right" Content="＋  新建日程" Background="#0B607E" Foreground="White" Padding="16,9" VerticalAlignment="Center"/>
       <StackPanel><TextBlock Name="MonthLabel" Foreground="#49667D" FontSize="13"/><TextBlock Name="Heading" FontSize="32" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
@@ -70,7 +70,7 @@
         <TextBlock Name="NoticeText" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="56" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
-    <DockPanel Grid.Row="3" Margin="0,20,0,10">
+    <DockPanel Grid.Row="3" Margin="0,16,0,8">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
         <ComboBox Name="CategoryFilter" MinWidth="92" Height="28" Margin="0,0,8,0" VerticalContentAlignment="Center" AutomationProperties.Name="按分类筛选"/>
         <TextBox Name="SearchInput" Width="150" Height="28" Padding="7,4" Margin="0,0,12,0" BorderBrush="#B7C8D5" VerticalContentAlignment="Center" ToolTip="搜索日程名称或分类" AutomationProperties.Name="搜索日程"/>
@@ -78,7 +78,56 @@
       </StackPanel>
       <TextBlock Name="ListTitle" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </DockPanel>
-    <Border Grid.Row="4" CornerRadius="12" BorderBrush="#CEDBE5" BorderThickness="1" Background="White" Padding="16,6">
+    <Border Name="QuickBar" Grid.Row="4" CornerRadius="10" BorderBrush="#CEDBE5" BorderThickness="1" Background="White" Padding="10,7" Margin="0,0,0,10">
+      <StackPanel>
+        <DockPanel LastChildFill="True">
+          <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+            <Button Name="QuickPanelToggle" Content="⏰" Padding="8,4" Margin="4,0,2,0" ToolTip="快捷提醒时间与色标" AutomationProperties.Name="快捷提醒时间与色标"/>
+            <Button Name="QuickImportantToggle" Content="☆" Padding="8,4" Margin="2,0,4,0" ToolTip="标记为重要事项" AutomationProperties.Name="标记为重要事项"/>
+            <Button Name="QuickAddButton" Content="快速添加" Background="#0B607E" Foreground="White" Padding="12,5" FontSize="13"/>
+          </StackPanel>
+          <Grid VerticalAlignment="Center">
+            <TextBox Name="QuickInput" BorderThickness="0" Background="Transparent" Padding="4,4" FontSize="14" VerticalContentAlignment="Center" AutomationProperties.Name="快速录入待办"/>
+            <TextBlock Name="QuickPlaceholder" Text="快速录入待办，如「明天下午3点 评审方案」或「半小时后 回电话」，回车保存" Foreground="#899EAE" Padding="6,4" FontSize="13" IsHitTestVisible="False" VerticalAlignment="Center"/>
+          </Grid>
+        </DockPanel>
+        <WrapPanel Name="QuickCapsuleBar" Margin="4,6,0,0" Visibility="Collapsed">
+          <Border Background="#DFF3F8" CornerRadius="10" Padding="8,2" Margin="0,0,6,2">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Name="QuickCapsuleText" Foreground="#0B607E" FontSize="12" VerticalAlignment="Center"/>
+              <Button Name="QuickClearTime" Content="×" Padding="5,0,2,0" FontSize="12" Foreground="#0B607E" ToolTip="取消识别到的提醒时间" AutomationProperties.Name="取消提醒时间"/>
+            </StackPanel>
+          </Border>
+          <Border Name="QuickColorBadge" CornerRadius="10" Padding="8,2" Margin="0,0,6,2" Visibility="Collapsed">
+            <TextBlock Name="QuickColorBadgeText" FontSize="12" VerticalAlignment="Center"/>
+          </Border>
+        </WrapPanel>
+        <Border Name="QuickPanel" Margin="2,8,2,2" Padding="10,8" CornerRadius="8" Background="#F4F8FB" BorderBrush="#DCE6EE" BorderThickness="1" Visibility="Collapsed">
+          <StackPanel>
+            <WrapPanel Margin="0,0,0,6" VerticalAlignment="Center">
+              <TextBlock Text="日期" Foreground="#526D80" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <Button Name="QuickDayToday" Content="今天" Padding="8,2" FontSize="12" Margin="0,0,4,2" Background="White" BorderBrush="#D0DEE8"/>
+              <Button Name="QuickDayTomorrow" Content="明天" Padding="8,2" FontSize="12" Margin="0,0,4,2" Background="White" BorderBrush="#D0DEE8"/>
+              <Button Name="QuickDayAfter" Content="后天" Padding="8,2" FontSize="12" Margin="0,0,4,2" Background="White" BorderBrush="#D0DEE8"/>
+              <Button Name="QuickDayNextMon" Content="下周一" Padding="8,2" FontSize="12" Margin="0,0,12,2" Background="White" BorderBrush="#D0DEE8"/>
+              <TextBlock Text="时间" Foreground="#526D80" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <Button Name="QuickTime08" Content="08:00" Padding="8,2" FontSize="12" Margin="0,0,4,2" Background="White" BorderBrush="#D0DEE8"/>
+              <Button Name="QuickTime12" Content="12:00" Padding="8,2" FontSize="12" Margin="0,0,4,2" Background="White" BorderBrush="#D0DEE8"/>
+              <Button Name="QuickTime18" Content="18:00" Padding="8,2" FontSize="12" Margin="0,0,4,2" Background="White" BorderBrush="#D0DEE8"/>
+              <Button Name="QuickTime21" Content="21:00" Padding="8,2" FontSize="12" Margin="0,0,4,2" Background="White" BorderBrush="#D0DEE8"/>
+            </WrapPanel>
+            <DockPanel LastChildFill="False">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="色标" Foreground="#526D80" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <StackPanel Name="QuickColorSwatches" Orientation="Horizontal" VerticalAlignment="Center"/>
+              </StackPanel>
+              <Button Name="QuickResetPreset" DockPanel.Dock="Right" Content="清空时间与色标" Padding="8,2" FontSize="12" Foreground="#526D80"/>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+    <Border Grid.Row="5" CornerRadius="12" BorderBrush="#CEDBE5" BorderThickness="1" Background="White" Padding="16,6">
       <Grid>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Name="Rows"/></ScrollViewer>
         <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -88,6 +137,6 @@
         </StackPanel>
       </Grid>
     </Border>
-    <TextBlock Grid.Row="5" Margin="0,12,0,0" Text="运行期间到点提醒，退出期间错过的提醒将在下次打开时提示。" Foreground="#536879" FontSize="12" TextWrapping="Wrap"/>
+    <TextBlock Grid.Row="6" Margin="0,12,0,0" Text="运行期间到点提醒，退出期间错过的提醒将在下次打开时提示。" Foreground="#536879" FontSize="12" TextWrapping="Wrap"/>
   </Grid>
 </Grid>

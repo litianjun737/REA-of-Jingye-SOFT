@@ -26,7 +26,57 @@ namespace Shixu
         public static readonly Brush MemberDoneFg = Of("#0B607E");
         public static readonly Brush MemberTodoBg = Of("#EEF3F7");
         public static readonly Brush MemberTodoFg = Of("#3E5669");
+        public static readonly Brush ImportantFg = Of("#C85A17");
+        public static readonly Brush ImportantBg = Of("#FFF1DF");
+        public static readonly Brush CapsuleBg = Of("#DFF3F8");
+        public static readonly Brush CapsuleFg = Of("#0B607E");
+        public static readonly Brush DeskCapsuleBg = Of("#264A61");
+        public static readonly Brush DeskCapsuleFg = Of("#9CECF5");
         public static readonly Brush Clear = Brushes.Transparent;
+
+        public static readonly string[] ColorTagKeys = new[] { "", "coral", "amber", "emerald", "teal", "indigo", "violet" };
+
+        public static string ColorTagLabel(string tag)
+        {
+            switch ((tag ?? "").Trim().ToLowerInvariant())
+            {
+                case "coral": return "珊瑚红";
+                case "amber": return "琥珀橙";
+                case "emerald": return "翡翠绿";
+                case "teal": return "晴空青";
+                case "indigo": return "深海蓝";
+                case "violet": return "丁香紫";
+                default: return "无色标";
+            }
+        }
+
+        public static Brush TagAccent(string tag)
+        {
+            switch ((tag ?? "").Trim().ToLowerInvariant())
+            {
+                case "coral": return Of("#D95B5B");
+                case "amber": return Of("#D98A2B");
+                case "emerald": return Of("#2E9B6B");
+                case "teal": return Of("#1B8EA6");
+                case "indigo": return Of("#3D6AC2");
+                case "violet": return Of("#8259C4");
+                default: return Clear;
+            }
+        }
+
+        public static Brush TagSoftBg(string tag)
+        {
+            switch ((tag ?? "").Trim().ToLowerInvariant())
+            {
+                case "coral": return Of("#FFF5F5");
+                case "amber": return Of("#FFF9EF");
+                case "emerald": return Of("#F1FBF6");
+                case "teal": return Of("#F0FAFC");
+                case "indigo": return Of("#F3F7FF");
+                case "violet": return Of("#F8F4FF");
+                default: return Clear;
+            }
+        }
 
         public static Brush Of(string value)
         {

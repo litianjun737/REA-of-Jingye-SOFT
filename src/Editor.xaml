@@ -59,7 +59,23 @@
    </StackPanel>
   </Grid>
   <CheckBox Name="OccurrenceOnlyInput" Margin="0,12,0,0" Content="仅修改本次时间（后续周期保持原排期）" Visibility="Collapsed" VerticalContentAlignment="Center"/>
-  <CheckBox Name="RemindInput" Margin="0,14,0,0" Content="到点提醒" VerticalContentAlignment="Center"/>
+  <Grid Margin="0,12,0,0">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <CheckBox Name="RemindInput" Content="到点提醒" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,18,0"/>
+   <CheckBox Name="ImportantInput" Grid.Column="1" Content="重要事项" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,16,0"/>
+   <DockPanel Grid.Column="2" LastChildFill="True">
+    <TextBlock Text="色标" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#49667D" FontSize="13"/>
+    <ComboBox Name="ColorTagInput" Height="30" SelectedIndex="0" VerticalContentAlignment="Center" AutomationProperties.Name="条目标记颜色">
+     <ComboBoxItem Content="无色标" Tag=""/>
+     <ComboBoxItem Content="珊瑚红" Tag="coral"/>
+     <ComboBoxItem Content="琥珀橙" Tag="amber"/>
+     <ComboBoxItem Content="翡翠绿" Tag="emerald"/>
+     <ComboBoxItem Content="晴空青" Tag="teal"/>
+     <ComboBoxItem Content="深海蓝" Tag="indigo"/>
+     <ComboBoxItem Content="丁香紫" Tag="violet"/>
+    </ComboBox>
+   </DockPanel>
+  </Grid>
   <TextBlock Name="ErrorText" MinHeight="23" Foreground="#9F3A28" Margin="0,8,0,4" TextWrapping="Wrap"/>
   <DockPanel>
    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">

@@ -18,6 +18,8 @@ namespace Shixu
 
         readonly Agenda agenda;
         readonly Action changed;
+        bool deskTimeDismissed;
+        string deskLastMatchedPhrase = "";
 
         T Find<T>(string name) where T : FrameworkElement { return (T)Page.FindName(name); }
 
@@ -44,8 +46,82 @@ namespace Shixu
             Find<ComboBox>("Scope").SelectionChanged += delegate { Refresh(); };
             Find<CheckBox>("IncludeDone").Click += delegate { Refresh(); };
             Find<Slider>("Transparency").ValueChanged += delegate { SetBackground(); };
+            WireDeskQuickCapture();
             SetBackground();
             Refresh();
+        }
+
+        void WireDeskQuickCapture()
+        {
+            var input = Find<TextBox>("DeskQuickInput");
+            input.TextChanged += delegate
+            {
+                Find<TextBlock>("DeskQuickPlaceholder").Visibility = String.IsNullOrEmpty(input.Text) ? Visibility.Visible : Visibility.Collapsed;
+                UpdateDeskQuickPreview();
+            };
+            input.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter)
+                {
+                    SubmitDeskQuickCapture();
+                    e.Handled = true;
+                }
+            };
+            Find<Button>("DeskQuickAdd").Click += delegate { SubmitDeskQuickCapture(); };
+            Find<Button>("DeskClearTime").Click += delegate
+            {
+                deskTimeDismissed = true;
+                UpdateDeskQuickPreview();
+            };
+        }
+
+        void UpdateDeskQuickPreview()
+        {
+            var now = DateTime.Now;
+            var parsed = NaturalTimeParser.Parse(Find<TextBox>("DeskQuickInput").Text, now);
+            if (!String.Equals(parsed.MatchedPhrase, deskLastMatchedPhrase, StringComparison.Ordinal))
+            {
+                deskLastMatchedPhrase = parsed.MatchedPhrase;
+                if (!String.IsNullOrEmpty(parsed.MatchedPhrase)) deskTimeDismissed = false;
+            }
+            bool show = !deskTimeDismissed && parsed.HasTime;
+            Find<Border>("DeskQuickCapsule").Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show)
+                Find<TextBlock>("DeskQuickCapsuleText").Text = "⏰ " + NaturalTimeParser.FormatCapsule(parsed.At, now);
+        }
+
+        void SubmitDeskQuickCapture()
+        {
+            var input = Find<TextBox>("DeskQuickInput");
+            var raw = (input.Text ?? "").Trim();
+            if (raw.Length == 0) return;
+
+            var now = DateTime.Now;
+            var parsed = NaturalTimeParser.Parse(raw, now);
+            bool useTime = !deskTimeDismissed && parsed.HasTime;
+            string title = useTime || parsed.SuggestedImportant ? parsed.Title : raw;
+            if (String.IsNullOrWhiteSpace(title)) title = raw;
+            try
+            {
+                agenda.Save(
+                    null,
+                    title,
+                    useTime ? parsed.At : DateTime.MinValue,
+                    useTime,
+                    !useTime,
+                    null,
+                    Entry.DefaultCategory,
+                    parsed.SuggestedImportant,
+                    "");
+                input.Text = "";
+                deskTimeDismissed = false;
+                deskLastMatchedPhrase = "";
+                UpdateDeskQuickPreview();
+                changed();
+                Refresh();
+                input.Focus();
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存失败"); }
         }
 
         void SetBackground()
@@ -67,19 +143,35 @@ namespace Shixu
             foreach (var entry in entries)
             {
                 var current = entry;
+                var rowBox = new DockPanel { LastChildFill = true };
+                if (!String.IsNullOrEmpty(current.ColorTag) && !current.Completed)
+                {
+                    var bar = new Border
+                    {
+                        Width = 4,
+                        CornerRadius = new CornerRadius(2),
+                        Margin = new Thickness(0, 2, 7, 2),
+                        Background = Palette.TagAccent(current.ColorTag)
+                    };
+                    DockPanel.SetDock(bar, Dock.Left);
+                    rowBox.Children.Add(bar);
+                }
                 var label = new StackPanel();
-                var title = new TextBlock { Foreground = Brushes.White, Text = current.Title, TextWrapping = TextWrapping.Wrap, FontSize = 15 };
+                var titleText = (current.Important ? "★ " : "") + current.Title;
+                var title = new TextBlock { Foreground = Brushes.White, Text = titleText, TextWrapping = TextWrapping.Wrap, FontSize = 15 };
                 if (current.Completed) title.TextDecorations = TextDecorations.Strikethrough;
                 label.Children.Add(title);
-                label.Children.Add(new TextBlock { Text = Labels.DeskMeta(current), FontSize = 12, Foreground = Palette.DeskText });
+                label.Children.Add(new TextBlock { Text = Labels.DeskMeta(current), FontSize = 12, Foreground = Palette.DeskText, TextWrapping = TextWrapping.Wrap });
+                rowBox.Children.Add(label);
 
                 var toggle = new CheckBox
                 {
-                    Content = label,
+                    Content = rowBox,
                     IsChecked = current.Completed,
                     Tag = current.Id,
                     Margin = new Thickness(1, 6, 6, 6),
-                    VerticalContentAlignment = VerticalAlignment.Center
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    ToolTip = Labels.ReminderSummary(current, DateTime.Now)
                 };
                 AutomationProperties.SetName(toggle, Labels.ActionPrefix(current) + current.Title);
                 toggle.Click += delegate

@@ -21,6 +21,7 @@ namespace Shixu
         public static string Status(Entry e)
         {
             var parts = new List<string>();
+            if (e.Important) parts.Add("★ 重要");
             if (e.EffectiveCategory != Entry.DefaultCategory) parts.Add(e.EffectiveCategory);
             string recur = RecurrenceTag(e);
             if (!String.IsNullOrEmpty(recur)) parts.Add(recur);
@@ -33,6 +34,7 @@ namespace Shixu
         public static string DeskMeta(Entry e)
         {
             var parts = new List<string>();
+            if (e.Important) parts.Add("★ 重要");
             if (e.EffectiveCategory != Entry.DefaultCategory) parts.Add(e.EffectiveCategory);
             parts.Add(e.Unscheduled ? "未排期" : e.At.ToString("M月d日  HH:mm"));
             string recur = RecurrenceTag(e);
@@ -40,6 +42,18 @@ namespace Shixu
             if (e.HasOccurrenceOverride) parts.Add("已改期");
             if (e.IsTeamAssigned) parts.Add(e.Assignment.Describe());
             return String.Join("  ·  ", parts);
+        }
+
+        public static string ReminderSummary(Entry e, DateTime now)
+        {
+            if (e == null) return "";
+            var lines = new List<string>();
+            lines.Add(e.Unscheduled ? "排期：未排期" : "时间：" + NaturalTimeParser.FormatCapsule(e.At, now) + "（" + e.At.ToString("yyyy-MM-dd HH:mm") + "）");
+            lines.Add("重要事项：" + (e.Important ? "重要" : "普通"));
+            lines.Add("重复提醒：" + (e.IsRecurring ? RecurrenceTag(e) : "不重复"));
+            if (!String.IsNullOrEmpty(e.ColorTag)) lines.Add("色标：" + Palette.ColorTagLabel(e.ColorTag));
+            lines.Add("分类：" + e.EffectiveCategory);
+            return String.Join("\n", lines);
         }
 
         public static string HistoryMeta(CompletionRecord record)

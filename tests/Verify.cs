@@ -259,6 +259,59 @@ class Verify
             "shared Labels formats category, recurrence, and team assignment consistently");
     }
 
+    static void VerifyNaturalTimeAndMetadata(string root)
+    {
+        var now = new DateTime(2026, 12, 8, 10, 15, 0); // 周二
+
+        var p1 = NaturalTimeParser.Parse("明天下午3点 评审方案", now);
+        Check(p1.HasTime && p1.At == new DateTime(2026, 12, 9, 15, 0, 0) && p1.Title == "评审方案",
+            "natural parser resolves tomorrow afternoon and strips phrase");
+
+        var p2 = NaturalTimeParser.Parse("半小时后 回电话", now);
+        Check(p2.HasTime && p2.At == new DateTime(2026, 12, 8, 10, 45, 0) && p2.Title == "回电话",
+            "natural parser resolves relative half-hour duration");
+
+        var p3 = NaturalTimeParser.Parse("下周三 10:30 产品对齐", now);
+        Check(p3.HasTime && p3.At == new DateTime(2026, 12, 16, 10, 30, 0) && p3.Title == "产品对齐",
+            "natural parser resolves next weekday with clock");
+
+        var p4 = NaturalTimeParser.Parse("12月20日 项目结项", now);
+        Check(p4.HasTime && p4.At == new DateTime(2026, 12, 20, 9, 0, 0) && p4.Title == "项目结项",
+            "natural parser resolves explicit month-day with default 09:00");
+
+        var p5 = NaturalTimeParser.Parse("!明早 核对账单", now);
+        Check(p5.HasTime && p5.At == new DateTime(2026, 12, 9, 8, 0, 0) && p5.SuggestedImportant && p5.Title == "核对账单",
+            "natural parser detects important prefix and morning slot");
+
+        var p6 = NaturalTimeParser.Parse("普通无时间待办", now);
+        Check(!p6.HasTime && p6.Title == "普通无时间待办",
+            "natural parser leaves timeless todo untouched");
+
+        var p7 = NaturalTimeParser.Parse("明天", now);
+        Check(p7.HasTime && p7.Title == "明天",
+            "natural parser keeps fallback title when input is time-only");
+
+        var metaPath = Path.Combine(root, "meta.xml");
+        var metaAgenda = new Agenda(metaPath);
+        var mid = metaAgenda.Save(null, "关键里程碑", new DateTime(2026, 12, 10, 9, 0, 0), true, false, null, "工作", true, "coral");
+        metaAgenda.Save(mid, "关键里程碑（改名）", new DateTime(2026, 12, 10, 9, 0, 0), true);
+        var reloadedMeta = new Agenda(metaPath).Items.Single(e => e.Id == mid);
+        Check(reloadedMeta.Important && reloadedMeta.ColorTag == "coral",
+            "important and colorTag survive reload and are preserved when omitted on rename");
+
+        var badColorId = metaAgenda.Save(null, "非法色标归一", new DateTime(2026, 12, 10, 11, 0, 0), false, false, null, "工作", false, "neon-pink");
+        Check(metaAgenda.Items.Single(e => e.Id == badColorId).ColorTag == "",
+            "invalid colorTag normalizes to empty string");
+
+        var snap = metaAgenda.ExportSnapshot();
+        Check(AgendaTransfer.ExportMarkdown(snap).Contains("重要")
+            && AgendaTransfer.ExportJson(snap).Contains("\"important\": true")
+            && AgendaTransfer.ExportJson(snap).Contains("\"colorTag\": \"coral\""),
+            "markdown and json export include important and colorTag");
+        Check(Labels.Status(reloadedMeta).Contains("★ 重要") && Labels.ReminderSummary(reloadedMeta, now).Contains("珊瑚红"),
+            "shared Labels formats important flag and reminder summary");
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -293,15 +346,16 @@ class Verify
             VerifyLegacyAgenda(args[0], b);
             VerifyRecurrenceAndOverrides(args[0]);
             VerifyTeamAndTransfer(args[0]);
+            VerifyNaturalTimeAndMetadata(args[0]);
 
             // WPF UI, DeskList, CaptureDialog, Category/Search, and Offscreen Snapshots
             var sample = new Agenda(Path.Combine(args[0], "sample.xml"));
             var today = DateTime.Today;
             sample.Complete(sample.Save(null, "整理本周项目清单", today.AddHours(9), false, false, null, "工作"), true);
             sample.SaveWithAssignment(null, "讨论日历视图设计", today.AddHours(10).AddMinutes(30), true, false, null, "工作",
-                TeamCompletionMode.All, new[] { "产品", "设计" });
+                TeamCompletionMode.All, new[] { "产品", "设计" }, true, "teal");
             sample.Save(null, "复核改期提醒用例", today.AddHours(14), true, false,
-                new RecurrenceRule { Frequency = RecurrenceFrequency.Weekly, Interval = 1 }, "研发");
+                new RecurrenceRule { Frequency = RecurrenceFrequency.Weekly, Interval = 1 }, "研发", false, "amber");
             sample.Save(null, "留半小时读书", today.AddHours(20), false, false, null, "个人");
 
             var planner = new Planner(sample);
@@ -328,13 +382,14 @@ class Verify
                 && editor.FindName("CalendarInput") != null && editor.FindName("IntervalInput") != null
                 && editor.FindName("TeamModeInput") != null && editor.FindName("TeamMembersInput") != null
                 && editor.FindName("OccurrenceOnlyInput") != null && editor.FindName("SkipButton") != null
-                && editor.FindName("DeleteButton") != null,
-                "editor exposes category, recurrence, lunar, team, override, skip, and delete controls");
+                && editor.FindName("DeleteButton") != null && editor.FindName("ImportantInput") != null
+                && editor.FindName("ColorTagInput") != null,
+                "editor exposes category, recurrence, lunar, team, override, skip, delete, important, and color controls");
             foreach (var name in new[] { "OccurrenceOnlyInput", "SkipButton", "DeleteButton" })
                 ((FrameworkElement)editor.FindName(name)).Visibility = Visibility.Visible;
             ((TextBlock)editor.FindName("FormHeading")).Text = "编辑日程";
             ((TextBox)editor.FindName("TitleInput")).Text = "每周复盘";
-            Snapshot(editor, Path.Combine(args[1], "editor-preview.png"), 440, 660);
+            Snapshot(editor, Path.Combine(args[1], "editor-preview.png"), 440, 690);
 
             var lines = TodoExtractor.Extract("- [ ] 核对议程\n- [x] 上次已做\n1. 约时间\n\n☐ 联系设计师\n2026.12.01 样稿").Select(c => c.Title).ToArray();
             Check(lines.SequenceEqual(new[] { "核对议程", "约时间", "联系设计师", "2026.12.01 样稿" }), "extract open checklist lines and preserve dates");
@@ -414,6 +469,45 @@ class Verify
             ((Button)page.FindName("DoneView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(((StackPanel)page.FindName("Rows")).Children.Count == 3,
                 "done view shows recurring completion history alongside completed one-offs");
+
+            // Inline quick capture in main window (NLP capsule, dismiss, preset micro-panel) and desk window
+            ((Button)page.FindName("PendingView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var quickInput = (TextBox)page.FindName("QuickInput");
+            quickInput.Text = "明天下午3点 同步进度";
+            Check(((WrapPanel)page.FindName("QuickCapsuleBar")).Visibility == Visibility.Visible
+                && ((TextBlock)page.FindName("QuickCapsuleText")).Text.Contains("15:00"),
+                "inline quick input detects Chinese time and shows capsule");
+
+            ((Button)page.FindName("QuickClearTime")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)page.FindName("QuickAddButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var dismissedEntry = sample.Items.Single(e => e.Title == "明天下午3点 同步进度");
+            Check(dismissedEntry.Unscheduled && !dismissedEntry.Reminder,
+                "dismissing quick capsule saves entry as unscheduled todo");
+
+            ((Button)page.FindName("QuickPanelToggle")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((Border)page.FindName("QuickPanel")).Visibility == Visibility.Visible,
+                "quick preset micro-panel expands on toggle");
+            quickInput.Text = "发版复核";
+            ((Button)page.FindName("QuickDayTomorrow")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)page.FindName("QuickTime18")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)page.FindName("QuickImportantToggle")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var coralSwatch = ((StackPanel)page.FindName("QuickColorSwatches")).Children.OfType<Button>()
+                .Single(btn => String.Equals(Convert.ToString(btn.Tag), "coral", StringComparison.Ordinal));
+            coralSwatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)page.FindName("QuickAddButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var presetEntry = sample.Items.Single(e => e.Title == "发版复核");
+            Check(!presetEntry.Unscheduled && presetEntry.At == today.AddDays(1).AddHours(18)
+                && presetEntry.Important && presetEntry.ColorTag == "coral",
+                "quick micro-panel saves preset date, time, important flag, and color tag");
+
+            var deskQuick = (TextBox)desk.Page.FindName("DeskQuickInput");
+            deskQuick.Text = "明天9点 浮窗快录验证";
+            Check(((Border)desk.Page.FindName("DeskQuickCapsule")).Visibility == Visibility.Visible,
+                "desktop quick input displays detected time capsule");
+            ((Button)desk.Page.FindName("DeskQuickAdd")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var deskAdded = new Agenda(Path.Combine(args[0], "sample.xml")).Items.Single(e => e.Title == "浮窗快录验证");
+            Check(!deskAdded.Unscheduled && deskAdded.At == today.AddDays(1).AddHours(9) && deskAdded.Reminder,
+                "desktop quick capture persists parsed reminder and syncs shared agenda");
 
             Console.WriteLine("TOTAL PASSED: " + Passed);
             return 0;

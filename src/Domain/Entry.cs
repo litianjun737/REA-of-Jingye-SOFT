@@ -17,6 +17,8 @@ namespace Shixu
         public DateTime At { get; set; }
         public DateTime BaseAt { get; set; }
         public bool Reminder { get; set; }
+        public bool Important { get; set; }
+        public string ColorTag { get; set; }
         public bool Completed { get; set; }
         public bool Notified { get; set; }
         public bool Unscheduled { get; set; }

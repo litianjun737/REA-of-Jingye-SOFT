@@ -8,13 +8,14 @@
 
 | 能力域 | 敬业签原版 3.4.2.1 | 概念模型（`research/verify-model.mjs` SQLite） | 「时序」原型（`src/` C# 5.0 / WPF） |
 | --- | --- | --- | --- |
-| 界面功能块与数据域边界 | ✅ 2026-12-08 脱敏录屏实测（见 [竞品分析](COMPETITOR_ANALYSIS_3.4.2.1.md)） | ✅ 内存 SQLite 关系验通过 | ✅ 聚焦核心日程域，剔除外围杂项 |
-| 单次提醒改期与重开去重 | 待受控实测（清单见 [orig-3.4.2.1-experiment-checklist.md](orig-3.4.2.1-experiment-checklist.md)） | ✅ 内存 SQLite 验通过 | ✅ `Verify.cs` 实机通过 |
+| 界面功能块与数据域边界 | ✅ 完整 388.8s 脱敏录屏二次校验（12 模块、六大边界，见 [竞品分析](COMPETITOR_ANALYSIS_3.4.2.1.md)） | ✅ 内存 SQLite 14/14 通过 | ✅ 聚焦核心日程域，剔除外围杂项 |
+| 内联快录、中文时间解析与重要度/色标 | ✅ 录屏实测 `[AI]` 胶囊 + 4 快捷时间 + 7 色标 + 重要事项 | 拟议扩展 | ✅ `NaturalTimeParser` + 主窗/浮窗内联快录 + `Entry.Important/ColorTag` |
+| 单次提醒改期与重开去重 | 待受控实测（注：设置实测含「启动时显示提醒」「60s 自动关闭」「节假日免打扰」开关） | ✅ 内存 SQLite 验通过 | ✅ `Verify.cs` 实机通过 |
 | 弹窗前崩溃防漏提醒（At-least-once） | 待受控实测 | ✅ 投递日志去重验通过 | ✅ `DeliverDue` 先展示后原子落盘 |
-| 主窗口与桌面浮窗共享条目 ID | 录屏可见「云游」浮窗入口；写入联动待实测 | ✅ `desk_pins` 引用同一 `entry_id` | ✅ `Planner` 与 `DeskList` 共享 `Agenda` |
-| 个人周期事项（公历 + 农历 + 历史 + 撤回 + 跳过本期） | 录屏印证「活跃条目 + 独立时间轴/完成历史」结构；细节待实测 | ✅ 共享 `tests/spec-vectors.json` | ✅ `Recurrence.cs` + `CompletionRecord` + `SkipOccurrence` |
+| 主窗口与桌面浮窗共享条目 ID | 录屏可见「云游」入口及提醒中心快捷勾选；写入联动待实测 | ✅ `desk_pins` 引用同一 `entry_id` | ✅ `Planner` 与 `DeskList` 共享 `Agenda` |
+| 个人周期事项（公历 + 农历 + 历史 + 撤回 + 跳过本期） | 录屏印证 `F6` 完成与 `F7` 时间轴同源（修改记录受隐私开关控制）；细节待实测 | ✅ 共享 `tests/spec-vectors.json` | ✅ `Recurrence.cs` + `CompletionRecord` + `SkipOccurrence` |
 | 单次实例改期覆写（仅改本次） | 待受控实测 | ✅ `occurrences` 覆写记录 | ✅ `Entry.BaseAt` + `RescheduleOccurrence` |
-| 分类隔离与快捷搜索 | 录屏实测多分类页签 + 独立全局搜索窗 | ✅ `categories` 外键隔离 | ✅ `Entry.Category` + `Agenda.Search` |
+| 分类隔离与快捷搜索 | 录屏实测多分类页签、分类密码复锁与全局搜索窗 | ✅ `categories` 外键隔离 | ✅ `Entry.Category` + `Agenda.Search` |
 | 团队指派（任一完成 / 全员完成） | 官方手册已载明规则 | ✅ SQLite 成员聚合验通过 | ✅ `TeamAssignment.cs` + 周期重置 + 成员胶囊 + 主框同步 |
 | 导入导出与跨存储迁移 | 手册支持导出/云同步 | ✅ `tests/spec-vectors.json` 共用 | ✅ `AgendaTransfer.cs`（MD/JSON）+ `tools/migrate-xml-sqlite.mjs` |
 | 本地物理存储格式 | 设置实测默认路径 `%AppData%\jingyeqian`；3 份 `.jyq` 非标准 SQLite 头 | 内存 SQLite（关系验证） | `IAgendaStore` → `XmlAgendaStore`（兼容 v1–v4 XML）+ SQLite 桥接 |
@@ -42,6 +43,8 @@ erDiagram
         datetime at
         datetime base_at
         bool reminder
+        bool important
+        string color_tag
         bool completed
         bool notified
         bool unscheduled
@@ -103,7 +106,8 @@ stateDiagram-v2
 1. **单次实例改期覆写**：`RescheduleOccurrence(id, newAt)` 将原排期槽位暂存于 `Entry.BaseAt`，当前显示与提醒按 `Entry.At` 生效；完成或跳过本期后以 `BaseAt` 为基准计算下一期，随后清空 `BaseAt`，使后续周期自动回到原规律。
 2. **跳过本期不污染完成历史**：`SkipOccurrence(id, asOf)` 推进到下一期、清空 `BaseAt`、重置 `Notified` 与团队成员当期进度，但**不产生** `CompletionRecord`。
 3. **非周期团队条目状态一致性**：`Complete(id, completed)` 与 `CompleteMember(...)` 共同维护 `entry.Completed == entry.Assignment.IsSatisfied()`，避免勾选主框与成员进度胶囊出现矛盾态。
-4. **原子保存与旧版兼容**：`SaveWithAssignment` 在单次 `Commit` 中完成条目与指派写入；`XmlAgendaStore` 兼容读取 v1 `<ArrayOfEntry>`（包括早期平表扩展字段）并无损保留条目 ID，写入时升级为 v4 `<AgendaBook>`。
+4. **原子保存与旧版兼容**：`SaveWithAssignment` 在单次 `Commit` 中完成条目与指派写入；`XmlAgendaStore` 兼容读取 v1 `<ArrayOfEntry>`（包括早期平表扩展字段）并无损保留条目 ID，写入时升级为 v4 `<AgendaBook>`（新增的 `Important` 与 `ColorTag` 采用可选默认零值字段，旧 XML 零迁移成本加载）。
+5. **策略域三分与核心完成快照保护**：后续引入偏好与审计能力时，须分离 `DisplayPreference`（仅表现层）、`ReminderPolicy`（投递层，含启动补发/60s自动关闭/节假日免打扰/延时预设）与 `PrivacyPolicy`（分类锁与修改审计开关），并确保共享只读 `HolidayCalendar` 同时服务日历与免打扰判定，且日志清理绝不破坏支撑周期撤回的 `CompletionRecord`。
 
 ---
 
@@ -114,7 +118,7 @@ flowchart LR
     APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · EditorDialog · DeskList<br/>CaptureDialog · Toast · Labels · Layouts · Palette"]
     APP --> STOR["src/Storage/<br/>XmlAgendaStore"]
     PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment<br/>CompletionRecord · AgendaValidator<br/>IAgendaStore · Agenda · AgendaTransfer"]
-    PRES --> CAP["src/Capture/<br/>TodoExtractor"]
+    PRES --> CAP["src/Capture/<br/>TodoExtractor · NaturalTimeParser"]
     STOR --> DOM
 ```
 
@@ -130,6 +134,7 @@ flowchart LR
 | `src/Domain/AgendaTransfer.cs` | Markdown / JSON 导出与跨存储迁移 | `Domain` 内部 |
 | `src/Storage/XmlAgendaStore.cs` | 唯一文件 IO 层（v1–v4 XML 读写、刷盘原子替换） | 依赖 `Domain` |
 | `src/Capture/TodoExtractor.cs` | 自由文本待办候选切分（纯函数） | 无 |
+| `src/Capture/NaturalTimeParser.cs` | 本地中文自然语言时间解析与标题清洗（纯函数） | 无 |
 | `src/Presentation/` | WPF 视图层；窗口间零互相引用，共用 `Layouts`/`Palette`/`Labels` | 依赖 `Domain`、`Capture` |
 | `src/App.cs` | 进程入口与互斥锁 | 组合根 |
 | `tests/Verify.cs` + `build.ps1` | Windows 原生 `csc.exe` 递归编译、62 项综合验证与 3 张离屏快照 | Windows .NET Framework / WPF |

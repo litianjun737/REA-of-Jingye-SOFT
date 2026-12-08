@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -33,6 +34,11 @@ namespace Shixu
         bool updatingFilter;
         DeskList desk;
         DateTime lastDay = DateTime.Today;
+        DateTime? quickManualAt;
+        bool quickTimeDismissed;
+        string quickLastMatchedPhrase = "";
+        bool quickImportant;
+        string quickColorTag = "";
 
         T Find<T>(string name) where T : FrameworkElement { return (T)Page.FindName(name); }
 
@@ -89,6 +95,8 @@ namespace Shixu
             };
             Find<Button>("Export").Click += delegate { ExportBackup(); };
             Find<Button>("Dismiss").Click += delegate { Find<Border>("Notice").Visibility = Visibility.Collapsed; };
+
+            WireQuickCapture();
 
             timer.Interval = TimeSpan.FromSeconds(1);
             timer.Tick += delegate { CheckDue(); };
@@ -153,6 +161,7 @@ namespace Shixu
             Find<TextBlock>("Heading").Text = daily ? day.ToString("M月d日 dddd", Zh) : view == "pending" ? "全部待办" : "已完成";
             Find<TextBlock>("MonthLabel").Text = daily ? day.ToString("yyyy 年 MM 月", Zh) : "我的日程簿";
             Find<StackPanel>("WeekPanel").Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
+            Find<Border>("QuickBar").Visibility = view == "done" ? Visibility.Collapsed : Visibility.Visible;
             Find<Button>("DayView").Background = daily ? Palette.NavActive : Palette.Clear;
             Find<Button>("PendingView").Background = view == "pending" ? Palette.NavActive : Palette.Clear;
             Find<Button>("DoneView").Background = view == "done" ? Palette.NavActive : Palette.Clear;
@@ -237,10 +246,22 @@ namespace Shixu
             var outer = new StackPanel();
             var grid = new Grid { Margin = new Thickness(0, 5, 0, e.IsTeamAssigned ? 2 : 5) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(daily ? 70 : 105) });
             grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var check = new CheckBox { IsChecked = e.Completed, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 14, 0), Tag = e.Id };
+            bool hasColor = !String.IsNullOrEmpty(e.ColorTag) && !e.Completed;
+            var bar = new Border
+            {
+                Width = 4,
+                CornerRadius = new CornerRadius(2),
+                Margin = new Thickness(0, 3, 6, 3),
+                Background = hasColor ? Palette.TagAccent(e.ColorTag) : Palette.Clear
+            };
+            grid.Children.Add(bar);
+
+            var check = new CheckBox { IsChecked = e.Completed, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 12, 0), Tag = e.Id };
             AutomationProperties.SetName(check, Labels.ActionPrefix(e) + e.Title);
             check.ToolTip = e.Completed ? "恢复待办" : e.IsRecurring ? "完成本期并推进到下期" : "标记完成";
             check.Click += delegate
@@ -249,30 +270,63 @@ namespace Shixu
                 catch (Exception ex) { Warn(ex.Message); }
                 Paint();
             };
+            Grid.SetColumn(check, 1);
             grid.Children.Add(check);
 
             var stamp = Text(e.Unscheduled ? "未排期" : e.At.ToString(daily ? "HH:mm" : "MM/dd HH:mm"), daily ? 18 : 14, Palette.Stamp);
             stamp.FontFamily = new FontFamily("Consolas, Microsoft YaHei UI");
-            Grid.SetColumn(stamp, 1);
+            Grid.SetColumn(stamp, 2);
             grid.Children.Add(stamp);
 
             var details = new StackPanel();
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
+            if (e.Important)
+            {
+                var star = new Border
+                {
+                    Background = Palette.ImportantBg,
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = Text("★", 12, Palette.ImportantFg)
+                };
+                titleRow.Children.Add(star);
+            }
             var title = Text(e.Title, 16, e.Completed ? Palette.Done : Palette.Ink);
             if (e.Completed) title.TextDecorations = TextDecorations.Strikethrough;
             title.TextTrimming = TextTrimming.CharacterEllipsis;
-            details.Children.Add(title);
+            titleRow.Children.Add(title);
+            details.Children.Add(titleRow);
             details.Children.Add(Text(Labels.Status(e), 12, Palette.Muted));
 
             var edit = new Button { Content = details, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 5, 8, 5), ToolTip = "编辑日程" };
             edit.Click += delegate { Edit(e); };
             AutomationProperties.SetName(edit, "编辑 " + e.Title);
-            Grid.SetColumn(edit, 2);
+            Grid.SetColumn(edit, 3);
             grid.Children.Add(edit);
+
+            if (!e.Unscheduled && e.Reminder && !e.Completed)
+            {
+                var bell = new Button
+                {
+                    Content = "⏰",
+                    FontSize = 14,
+                    Foreground = e.Important ? Palette.ImportantFg : Palette.Accent,
+                    Padding = new Thickness(8, 4, 8, 4),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = Labels.ReminderSummary(e, DateTime.Now)
+                };
+                AutomationProperties.SetName(bell, "提醒速览 " + e.Title);
+                bell.Click += delegate { Edit(e); };
+                Grid.SetColumn(bell, 4);
+                grid.Children.Add(bell);
+            }
             outer.Children.Add(grid);
 
             if (e.IsTeamAssigned)
             {
-                var pills = new WrapPanel { Margin = new Thickness(daily ? 105 : 140, 0, 8, 7) };
+                var pills = new WrapPanel { Margin = new Thickness(daily ? 110 : 145, 0, 8, 7) };
                 foreach (var member in e.Assignment.Members)
                 {
                     var currentMember = member;
@@ -297,7 +351,14 @@ namespace Shixu
                 }
                 outer.Children.Add(pills);
             }
-            return new Border { Child = outer, BorderBrush = Palette.Divider, BorderThickness = new Thickness(0, 0, 0, 1) };
+            return new Border
+            {
+                Child = outer,
+                Background = hasColor ? Palette.TagSoftBg(e.ColorTag) : Palette.Clear,
+                CornerRadius = hasColor ? new CornerRadius(6) : new CornerRadius(0),
+                BorderBrush = Palette.Divider,
+                BorderThickness = new Thickness(0, 0, 0, 1)
+            };
         }
 
         FrameworkElement HistoryRow(CompletionRecord record, bool daily)
@@ -410,6 +471,240 @@ namespace Shixu
                 Paint();
             else
                 Pick(dialog.SavedScheduled ? "day" : existing != null && existing.Completed ? "done" : "pending", dialog.SavedAt);
+        }
+
+        void WireQuickCapture()
+        {
+            var input = Find<TextBox>("QuickInput");
+            input.TextChanged += delegate
+            {
+                Find<TextBlock>("QuickPlaceholder").Visibility = String.IsNullOrEmpty(input.Text) ? Visibility.Visible : Visibility.Collapsed;
+                UpdateQuickPreview();
+            };
+            input.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter)
+                {
+                    SubmitQuickCapture();
+                    e.Handled = true;
+                }
+            };
+            Find<Button>("QuickAddButton").Click += delegate { SubmitQuickCapture(); };
+            Find<Button>("QuickClearTime").Click += delegate
+            {
+                quickManualAt = null;
+                quickTimeDismissed = true;
+                UpdateQuickPreview();
+            };
+            Find<Button>("QuickPanelToggle").Click += delegate
+            {
+                var panel = Find<Border>("QuickPanel");
+                panel.Visibility = panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            };
+            Find<Button>("QuickImportantToggle").Click += delegate
+            {
+                quickImportant = !quickImportant;
+                SyncQuickControls();
+            };
+            Find<Button>("QuickDayToday").Click += delegate { ApplyQuickDate(DateTime.Today); };
+            Find<Button>("QuickDayTomorrow").Click += delegate { ApplyQuickDate(DateTime.Today.AddDays(1)); };
+            Find<Button>("QuickDayAfter").Click += delegate { ApplyQuickDate(DateTime.Today.AddDays(2)); };
+            Find<Button>("QuickDayNextMon").Click += delegate
+            {
+                int daysToMon = (8 - (int)DateTime.Today.DayOfWeek) % 7;
+                if (daysToMon == 0) daysToMon = 7;
+                ApplyQuickDate(DateTime.Today.AddDays(daysToMon));
+            };
+            Find<Button>("QuickTime08").Click += delegate { ApplyQuickClock(8, 0); };
+            Find<Button>("QuickTime12").Click += delegate { ApplyQuickClock(12, 0); };
+            Find<Button>("QuickTime18").Click += delegate { ApplyQuickClock(18, 0); };
+            Find<Button>("QuickTime21").Click += delegate { ApplyQuickClock(21, 0); };
+            Find<Button>("QuickResetPreset").Click += delegate
+            {
+                quickManualAt = null;
+                quickTimeDismissed = true;
+                quickColorTag = "";
+                quickImportant = false;
+                UpdateQuickPreview();
+            };
+
+            BuildColorSwatches();
+            SyncQuickControls();
+        }
+
+        void BuildColorSwatches()
+        {
+            var host = Find<StackPanel>("QuickColorSwatches");
+            host.Children.Clear();
+            foreach (var key in Palette.ColorTagKeys)
+            {
+                var currentKey = key;
+                var dot = new Border
+                {
+                    Width = 14,
+                    Height = 14,
+                    CornerRadius = new CornerRadius(7),
+                    Background = String.IsNullOrEmpty(currentKey) ? Brushes.White : Palette.TagAccent(currentKey),
+                    BorderBrush = Palette.Muted,
+                    BorderThickness = new Thickness(String.IsNullOrEmpty(currentKey) ? 1.5 : 0)
+                };
+                var btn = new Button
+                {
+                    Content = dot,
+                    Tag = currentKey,
+                    Padding = new Thickness(3),
+                    Margin = new Thickness(0, 0, 5, 0),
+                    ToolTip = Palette.ColorTagLabel(currentKey)
+                };
+                AutomationProperties.SetName(btn, "选择色标 " + Palette.ColorTagLabel(currentKey));
+                btn.Click += delegate
+                {
+                    quickColorTag = currentKey;
+                    UpdateQuickPreview();
+                };
+                host.Children.Add(btn);
+            }
+        }
+
+        void ApplyQuickDate(DateTime targetDate)
+        {
+            var current = ResolveQuickTargetAt(NaturalTimeParser.Parse(Find<TextBox>("QuickInput").Text, DateTime.Now));
+            TimeSpan clock = current.HasValue ? current.Value.TimeOfDay : new TimeSpan(9, 0, 0);
+            quickManualAt = targetDate.Date.Add(clock);
+            quickTimeDismissed = false;
+            UpdateQuickPreview();
+        }
+
+        void ApplyQuickClock(int hour, int minute)
+        {
+            var current = ResolveQuickTargetAt(NaturalTimeParser.Parse(Find<TextBox>("QuickInput").Text, DateTime.Now));
+            DateTime baseDate = current.HasValue ? current.Value.Date : (view == "day" ? day : DateTime.Today);
+            quickManualAt = baseDate.AddHours(hour).AddMinutes(minute);
+            quickTimeDismissed = false;
+            UpdateQuickPreview();
+        }
+
+        DateTime? ResolveQuickTargetAt(NaturalTimeParser.ParsedTodo parsed)
+        {
+            if (quickManualAt.HasValue) return quickManualAt.Value;
+            if (!quickTimeDismissed && parsed != null && parsed.HasTime) return parsed.At;
+            return null;
+        }
+
+        void UpdateQuickPreview()
+        {
+            var now = DateTime.Now;
+            var parsed = NaturalTimeParser.Parse(Find<TextBox>("QuickInput").Text, now);
+            if (!String.Equals(parsed.MatchedPhrase, quickLastMatchedPhrase, StringComparison.Ordinal))
+            {
+                quickLastMatchedPhrase = parsed.MatchedPhrase;
+                if (!String.IsNullOrEmpty(parsed.MatchedPhrase)) quickTimeDismissed = false;
+            }
+
+            DateTime? target = ResolveQuickTargetAt(parsed);
+            var capsuleBar = Find<WrapPanel>("QuickCapsuleBar");
+            var capsuleText = Find<TextBlock>("QuickCapsuleText");
+            var clearBtn = Find<Button>("QuickClearTime");
+            var colorBadge = Find<Border>("QuickColorBadge");
+            var colorBadgeText = Find<TextBlock>("QuickColorBadgeText");
+
+            if (target.HasValue)
+            {
+                string source = quickManualAt.HasValue ? "提醒 " : "智能识别 ";
+                capsuleText.Text = "⏰ " + source + NaturalTimeParser.FormatCapsule(target.Value, now);
+                capsuleText.Visibility = Visibility.Visible;
+                clearBtn.Visibility = Visibility.Visible;
+                ((Border)capsuleBar.Children[0]).Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ((Border)capsuleBar.Children[0]).Visibility = Visibility.Collapsed;
+            }
+
+            if (!String.IsNullOrEmpty(quickColorTag))
+            {
+                colorBadge.Background = Palette.TagSoftBg(quickColorTag);
+                colorBadge.BorderBrush = Palette.TagAccent(quickColorTag);
+                colorBadge.BorderThickness = new Thickness(1);
+                colorBadgeText.Text = "● " + Palette.ColorTagLabel(quickColorTag);
+                colorBadgeText.Foreground = Palette.TagAccent(quickColorTag);
+                colorBadge.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                colorBadge.Visibility = Visibility.Collapsed;
+            }
+
+            capsuleBar.Visibility = (target.HasValue || !String.IsNullOrEmpty(quickColorTag)) ? Visibility.Visible : Visibility.Collapsed;
+            SyncQuickControls(parsed.SuggestedImportant);
+        }
+
+        void SyncQuickControls(bool suggestedImportant = false)
+        {
+            bool effectiveImp = quickImportant || suggestedImportant;
+            var impBtn = Find<Button>("QuickImportantToggle");
+            impBtn.Content = effectiveImp ? "★" : "☆";
+            impBtn.Foreground = effectiveImp ? Palette.ImportantFg : Palette.Muted;
+            impBtn.Background = effectiveImp ? Palette.ImportantBg : Palette.Clear;
+
+            var swatches = Find<StackPanel>("QuickColorSwatches");
+            foreach (var child in swatches.Children.OfType<Button>())
+            {
+                bool active = String.Equals(Convert.ToString(child.Tag), quickColorTag, StringComparison.OrdinalIgnoreCase);
+                child.BorderBrush = active ? Palette.Accent : Palette.Clear;
+                child.Background = active ? Palette.CapsuleBg : Palette.Clear;
+            }
+        }
+
+        void SubmitQuickCapture()
+        {
+            var input = Find<TextBox>("QuickInput");
+            var raw = (input.Text ?? "").Trim();
+            if (raw.Length == 0) return;
+
+            var now = DateTime.Now;
+            var parsed = NaturalTimeParser.Parse(raw, now);
+            DateTime? target = ResolveQuickTargetAt(parsed);
+            bool scheduled = target.HasValue;
+            string title = scheduled && !quickManualAt.HasValue ? parsed.Title : (parsed.SuggestedImportant ? parsed.Title : raw);
+            if (String.IsNullOrWhiteSpace(title)) title = raw;
+            bool important = quickImportant || parsed.SuggestedImportant;
+            string category = String.IsNullOrEmpty(selectedCategory) ? Entry.DefaultCategory : selectedCategory;
+
+            try
+            {
+                agenda.Save(
+                    null,
+                    title,
+                    scheduled ? target.Value : DateTime.MinValue,
+                    scheduled,
+                    !scheduled,
+                    null,
+                    category,
+                    important,
+                    quickColorTag);
+
+                input.Text = "";
+                quickManualAt = null;
+                quickTimeDismissed = false;
+                quickLastMatchedPhrase = "";
+                quickImportant = false;
+                quickColorTag = "";
+                Find<Border>("QuickPanel").Visibility = Visibility.Collapsed;
+                UpdateQuickPreview();
+
+                if (scheduled && view == "day" && target.Value.Date != day)
+                {
+                    Warn("已添加「" + title + "」至 " + NaturalTimeParser.FormatCapsule(target.Value, now));
+                }
+                else if (!scheduled && view == "day")
+                {
+                    Warn("已添加未排期待办「" + title + "」（可在全部待办或桌面清单查看）");
+                }
+                Paint();
+                input.Focus();
+            }
+            catch (Exception ex) { Warn(ex.Message); }
         }
     }
 }

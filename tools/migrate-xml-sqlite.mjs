@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 function decodeXml(str) {
@@ -86,6 +87,8 @@ export function parseAgendaXml(xmlText) {
       at: extractTag(block, 'At') || '0001-01-01T00:00:00',
       baseAt: extractTag(block, 'BaseAt') || '0001-01-01T00:00:00',
       reminder: parseBool(extractTag(block, 'Reminder')),
+      important: parseBool(extractTag(block, 'Important')),
+      colorTag: (extractTag(block, 'ColorTag') || '').trim().toLowerCase(),
       completed: parseBool(extractTag(block, 'Completed')),
       notified: parseBool(extractTag(block, 'Notified')),
       unscheduled: parseBool(extractTag(block, 'Unscheduled')),
@@ -124,6 +127,8 @@ function initSchema(db) {
       at TEXT NOT NULL,
       base_at TEXT NOT NULL,
       reminder INTEGER NOT NULL,
+      important INTEGER NOT NULL DEFAULT 0,
+      color_tag TEXT NOT NULL DEFAULT '',
       completed INTEGER NOT NULL,
       notified INTEGER NOT NULL,
       unscheduled INTEGER NOT NULL,
@@ -165,9 +170,9 @@ export function writeBookToSqlite(book, dbPath) {
     db.exec('BEGIN');
     const insCat = db.prepare('INSERT OR IGNORE INTO categories(name) VALUES (?)');
     const insEntry = db.prepare(`
-      INSERT INTO entries(id, title, category, at, base_at, reminder, completed, notified, unscheduled,
+      INSERT INTO entries(id, title, category, at, base_at, reminder, important, color_tag, completed, notified, unscheduled,
         recurrence_frequency, recurrence_interval, recurrence_anchor_day, recurrence_calendar, team_mode)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const insMember = db.prepare(`
       INSERT INTO team_assignments(entry_id, member_id, sort_order, completed, completed_at)
@@ -184,7 +189,8 @@ export function writeBookToSqlite(book, dbPath) {
       insCat.run(e.category);
       insEntry.run(
         e.id, e.title, e.category, e.at, e.baseAt,
-        e.reminder ? 1 : 0, e.completed ? 1 : 0, e.notified ? 1 : 0, e.unscheduled ? 1 : 0,
+        e.reminder ? 1 : 0, e.important ? 1 : 0, e.colorTag || '',
+        e.completed ? 1 : 0, e.notified ? 1 : 0, e.unscheduled ? 1 : 0,
         e.recurrence ? e.recurrence.frequency : null,
         e.recurrence ? e.recurrence.interval : null,
         e.recurrence ? e.recurrence.anchorDay : null,
@@ -228,6 +234,8 @@ export function readBookFromSqlite(dbPath) {
         at: r.at,
         baseAt: r.base_at,
         reminder: r.reminder === 1,
+        important: r.important === 1,
+        colorTag: r.color_tag || '',
         completed: r.completed === 1,
         notified: r.notified === 1,
         unscheduled: r.unscheduled === 1,
@@ -269,6 +277,8 @@ export function serializeAgendaXml(book) {
     lines.push(`      <At>${encodeXml(e.at)}</At>`);
     lines.push(`      <BaseAt>${encodeXml(e.baseAt)}</BaseAt>`);
     lines.push(`      <Reminder>${e.reminder ? 'true' : 'false'}</Reminder>`);
+    if (e.important) lines.push('      <Important>true</Important>');
+    if (e.colorTag) lines.push(`      <ColorTag>${encodeXml(e.colorTag)}</ColorTag>`);
     lines.push(`      <Completed>${e.completed ? 'true' : 'false'}</Completed>`);
     lines.push(`      <Notified>${e.notified ? 'true' : 'false'}</Notified>`);
     lines.push(`      <Unscheduled>${e.unscheduled ? 'true' : 'false'}</Unscheduled>`);
@@ -318,7 +328,7 @@ export function serializeAgendaXml(book) {
   return lines.join('\n') + '\n';
 }
 
-const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isCli) {
   const [cmd, input, output] = process.argv.slice(2);
   if (cmd === 'xml-to-sqlite' && input && output) {

@@ -40,6 +40,7 @@ namespace Shixu
                         }
                         meta.Add(desc);
                     }
+                    if (e.Important) meta.Add("重要");
                     if (e.HasOccurrenceOverride) meta.Add("本次已改期");
                     if (e.IsTeamAssigned) meta.Add(e.Assignment.Describe());
                     if (e.Reminder) meta.Add(e.Notified ? "已提醒" : "到点提醒");
@@ -87,6 +88,8 @@ namespace Shixu
                 sb.AppendLine("      \"at\": " + (e.Unscheduled ? "null" : JsonString(FormatIso(e.At))) + ",");
                 sb.AppendLine("      \"baseAt\": " + (e.BaseAt == DateTime.MinValue ? "null" : JsonString(FormatIso(e.BaseAt))) + ",");
                 sb.AppendLine("      \"reminder\": " + JsonBool(e.Reminder) + ",");
+                sb.AppendLine("      \"important\": " + JsonBool(e.Important) + ",");
+                sb.AppendLine("      \"colorTag\": " + JsonString(e.ColorTag ?? "") + ",");
                 sb.AppendLine("      \"completed\": " + JsonBool(e.Completed) + ",");
                 sb.AppendLine("      \"notified\": " + JsonBool(e.Notified) + ",");
                 sb.AppendLine("      \"unscheduled\": " + JsonBool(e.Unscheduled) + ",");

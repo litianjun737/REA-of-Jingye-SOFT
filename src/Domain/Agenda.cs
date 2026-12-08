@@ -123,9 +123,11 @@ namespace Shixu
             bool reminder,
             bool unscheduled = false,
             RecurrenceRule recurrence = null,
-            string category = null)
+            string category = null,
+            bool? important = null,
+            string colorTag = null)
         {
-            return SaveInternal(id, title, at, reminder, unscheduled, recurrence, category, false, TeamCompletionMode.Single, null);
+            return SaveInternal(id, title, at, reminder, unscheduled, recurrence, category, false, TeamCompletionMode.Single, null, important, colorTag);
         }
 
         /// <summary>单次原子保存条目与团队指派，避免拆成两次落盘导致中间态。</summary>
@@ -138,9 +140,11 @@ namespace Shixu
             RecurrenceRule recurrence,
             string category,
             TeamCompletionMode teamMode,
-            IEnumerable<string> teamMembers)
+            IEnumerable<string> teamMembers,
+            bool? important = null,
+            string colorTag = null)
         {
-            return SaveInternal(id, title, at, reminder, unscheduled, recurrence, category, true, teamMode, teamMembers);
+            return SaveInternal(id, title, at, reminder, unscheduled, recurrence, category, true, teamMode, teamMembers, important, colorTag);
         }
 
         string SaveInternal(
@@ -153,7 +157,9 @@ namespace Shixu
             string category,
             bool applyAssignment,
             TeamCompletionMode teamMode,
-            IEnumerable<string> teamMembers)
+            IEnumerable<string> teamMembers,
+            bool? important,
+            string colorTag)
         {
             if (String.IsNullOrWhiteSpace(title) || title.Trim().Length > 180)
                 throw new ArgumentException("日程名称请输入 1 至 180 个字符。");
@@ -201,6 +207,9 @@ namespace Shixu
             e.At = normalizedAt;
             e.BaseAt = DateTime.MinValue;
             e.Reminder = reminder;
+            if (important.HasValue) e.Important = important.Value;
+            if (colorTag != null) e.ColorTag = AgendaValidator.NormalizeColorTag(colorTag);
+            else if (e.ColorTag == null) e.ColorTag = "";
             e.Recurrence = normalizedRule;
 
             if (e.IsRecurring)

@@ -8,6 +8,17 @@ namespace Shixu
     /// <summary>领域数据完整性与规范化校验，供加载与合并共用。</summary>
     public static class AgendaValidator
     {
+        static readonly HashSet<string> AllowedColorTags = new HashSet<string>(
+            new[] { "", "coral", "amber", "emerald", "teal", "indigo", "violet" },
+            StringComparer.OrdinalIgnoreCase);
+
+        public static string NormalizeColorTag(string colorTag)
+        {
+            if (String.IsNullOrWhiteSpace(colorTag)) return "";
+            string trimmed = colorTag.Trim().ToLowerInvariant();
+            return AllowedColorTags.Contains(trimmed) ? trimmed : "";
+        }
+
         public static string NormalizeCategory(string category, bool lenient)
         {
             if (String.IsNullOrWhiteSpace(category)) return Entry.DefaultCategory;
@@ -31,6 +42,7 @@ namespace Shixu
             foreach (var e in entryList)
             {
                 e.Category = NormalizeCategory(e.Category, true);
+                e.ColorTag = NormalizeColorTag(e.ColorTag);
                 if (e.Unscheduled)
                 {
                     e.Recurrence = null;

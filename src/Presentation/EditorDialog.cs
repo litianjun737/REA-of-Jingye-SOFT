@@ -57,6 +57,8 @@ namespace Shixu
             var teamMembers = (TextBox)page.FindName("TeamMembersInput");
             var occurrenceOnly = (CheckBox)page.FindName("OccurrenceOnlyInput");
             var remind = (CheckBox)page.FindName("RemindInput");
+            var important = (CheckBox)page.FindName("ImportantInput");
+            var colorTagBox = (ComboBox)page.FindName("ColorTagInput");
             var error = (TextBlock)page.FindName("ErrorText");
             var deleteButton = (Button)page.FindName("DeleteButton");
             var skipButton = (Button)page.FindName("SkipButton");
@@ -72,6 +74,8 @@ namespace Shixu
                 schedule.IsEnabled = !onlyOnce;
                 fields.IsEnabled = scheduled;
                 remind.IsEnabled = scheduled && !onlyOnce;
+                important.IsEnabled = !onlyOnce;
+                colorTagBox.IsEnabled = !onlyOnce;
                 repeatFields.IsEnabled = scheduled && !onlyOnce;
                 int freq = repeat.SelectedIndex;
                 bool canLunar = freq == (int)RecurrenceFrequency.Monthly || freq == (int)RecurrenceFrequency.Yearly;
@@ -119,6 +123,9 @@ namespace Shixu
             date.SelectedDate = at.Date;
             time.Text = at.ToString("HH:mm");
             remind.IsChecked = existing == null || existing.Reminder;
+            important.IsChecked = existing != null && existing.Important;
+            string currentTag = existing != null ? AgendaValidator.NormalizeColorTag(existing.ColorTag) : "";
+            colorTagBox.SelectedIndex = Math.Max(0, Array.IndexOf(Palette.ColorTagKeys, currentTag));
 
             deleteButton.Click += delegate
             {
@@ -184,6 +191,8 @@ namespace Shixu
 
                     var mode = (TeamCompletionMode)teamMode.SelectedIndex;
                     var parsedMembers = TeamAssignment.ParseMemberList(teamMembers.Text);
+                    var selectedColorItem = colorTagBox.SelectedItem as ComboBoxItem;
+                    string chosenTag = selectedColorItem != null ? Convert.ToString(selectedColorItem.Tag) : "";
                     agenda.SaveWithAssignment(
                         existing == null ? null : existing.Id,
                         name.Text,
@@ -193,7 +202,9 @@ namespace Shixu
                         rule,
                         categoryBox.Text,
                         mode,
-                        parsedMembers);
+                        parsedMembers,
+                        important.IsChecked == true,
+                        chosenTag);
 
                     SavedAt = saved;
                     SavedScheduled = scheduled;
