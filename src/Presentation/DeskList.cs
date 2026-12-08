@@ -18,37 +18,111 @@ namespace Shixu
 
         readonly Agenda agenda;
         readonly Action changed;
+        readonly IDisplayPreferenceStore displayStore;
+        bool initializing = true;
         bool deskTimeDismissed;
         string deskLastMatchedPhrase = "";
 
         T Find<T>(string name) where T : FrameworkElement { return (T)Page.FindName(name); }
 
-        public DeskList(Agenda agenda, Action changed)
+        public DeskList(Agenda agenda, Action changed, IDisplayPreferenceStore displayStore = null)
         {
             this.agenda = agenda;
             this.changed = changed;
+            this.displayStore = displayStore ?? new InMemoryDisplayPreferenceStore();
             Title = "时序 · 桌面清单";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.CanResizeWithGrip;
-            Width = 350; Height = 380; MinWidth = 300; MinHeight = 215;
-            var area = SystemParameters.WorkArea;
-            Left = Math.Max(area.Left, area.Right - Width - 24);
-            Top = area.Top + 24;
-            Topmost = true;
+            MinWidth = 300; MinHeight = 215;
             ShowActivated = false;
             Content = Page;
 
+            var pref = this.displayStore.Load();
+            ApplyGeometry(pref);
+            Topmost = pref.DeskPin;
+            Find<CheckBox>("Pin").IsChecked = pref.DeskPin;
+            Find<Slider>("Transparency").Value = pref.DeskTransparency;
+
             Find<Button>("CloseDesk").Click += delegate { Close(); };
-            Find<Border>("Grip").MouseLeftButtonDown += delegate { if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove(); };
-            Find<CheckBox>("Pin").Click += delegate { Topmost = Find<CheckBox>("Pin").IsChecked == true; };
+            Find<Border>("Grip").MouseLeftButtonDown += delegate
+            {
+                if (Mouse.LeftButton == MouseButtonState.Pressed)
+                {
+                    DragMove();
+                    PersistDeskState(true);
+                }
+            };
+            Find<CheckBox>("Pin").Click += delegate
+            {
+                Topmost = Find<CheckBox>("Pin").IsChecked == true;
+                PersistDeskState(false);
+            };
             Find<ComboBox>("Scope").SelectionChanged += delegate { Refresh(); };
             Find<CheckBox>("IncludeDone").Click += delegate { Refresh(); };
-            Find<Slider>("Transparency").ValueChanged += delegate { SetBackground(); };
+            Find<Slider>("Transparency").ValueChanged += delegate
+            {
+                SetBackground();
+                if (!initializing) PersistDeskState(false);
+            };
+            Closed += delegate { PersistDeskState(IsLoaded); };
             WireDeskQuickCapture();
             SetBackground();
+            initializing = false;
             Refresh();
+        }
+
+        public void ApplyPreference(DisplayPreference pref)
+        {
+            if (pref == null) return;
+            initializing = true;
+            try
+            {
+                if (!pref.DeskHasPosition) ApplyGeometry(pref);
+                Find<Slider>("Transparency").Value = pref.DeskTransparency;
+                SetBackground();
+            }
+            finally { initializing = false; }
+            Refresh();
+        }
+
+        void ApplyGeometry(DisplayPreference pref)
+        {
+            var area = SystemParameters.WorkArea;
+            Width = Math.Min(Math.Max(pref.DeskWidth, 300), Math.Max(300, area.Width));
+            Height = Math.Min(Math.Max(pref.DeskHeight, 215), Math.Max(215, area.Height));
+            if (pref.DeskHasPosition)
+            {
+                Left = Math.Max(area.Left, Math.Min(pref.DeskLeft, area.Right - Width));
+                Top = Math.Max(area.Top, Math.Min(pref.DeskTop, area.Bottom - Height));
+            }
+            else
+            {
+                Left = Math.Max(area.Left, area.Right - Width - 24);
+                Top = area.Top + 24;
+            }
+        }
+
+        void PersistDeskState(bool includePosition)
+        {
+            if (displayStore == null) return;
+            try
+            {
+                var current = displayStore.Load();
+                current.DeskPin = Topmost;
+                current.DeskTransparency = Math.Round(Find<Slider>("Transparency").Value);
+                if (includePosition)
+                {
+                    current.DeskHasPosition = true;
+                    current.DeskLeft = Left;
+                    current.DeskTop = Top;
+                    current.DeskWidth = ActualWidth >= 300 ? ActualWidth : Width;
+                    current.DeskHeight = ActualHeight >= 215 ? ActualHeight : Height;
+                }
+                displayStore.Save(current);
+            }
+            catch { }
         }
 
         void WireDeskQuickCapture()

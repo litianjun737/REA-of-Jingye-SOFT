@@ -469,6 +469,135 @@ class Verify
         Snapshot(settingsPage, Path.Combine(outDir, "settings-preview.png"), 470, 505);
     }
 
+    static void VerifyDisplayPreferenceAndPersistence(string root, string outDir)
+    {
+        // 1. XmlDisplayPreferenceStore 持久化与越界钳制
+        var prefPath = Path.Combine(root, "display-preference.xml");
+        var prefStore = new XmlDisplayPreferenceStore(prefPath);
+        prefStore.Save(new DisplayPreference
+        {
+            CompletedEffect = CompletedDisplayMode.SinkBottom,
+            WeekStartsOnSunday = true,
+            MainTopmost = true,
+            EnableGlobalHotkeys = false,
+            DeskPin = false,
+            DeskTransparency = 35,
+            DeskHasPosition = true,
+            DeskLeft = 220,
+            DeskTop = 140,
+            DeskWidth = 360,
+            DeskHeight = 400
+        });
+        var loaded = new XmlDisplayPreferenceStore(prefPath).Load();
+        Check(loaded.CompletedEffect == CompletedDisplayMode.SinkBottom
+            && loaded.WeekStartsOnSunday && loaded.MainTopmost && !loaded.EnableGlobalHotkeys
+            && !loaded.DeskPin && Math.Abs(loaded.DeskTransparency - 35) < 0.001
+            && loaded.DeskHasPosition && Math.Abs(loaded.DeskLeft - 220) < 0.001,
+            "XmlDisplayPreferenceStore persists and reloads all display preferences");
+
+        var clamped = new DisplayPreference { DeskTransparency = 99, DeskWidth = 100, DeskHeight = 50 }.Normalize();
+        Check(Math.Abs(clamped.DeskTransparency - 55) < 0.001 && Math.Abs(clamped.DeskWidth - 350) < 0.001 && Math.Abs(clamped.DeskHeight - 380) < 0.001,
+            "DisplayPreference normalizes out-of-range transparency and desk dimensions");
+
+        // 2. 周起始日计算
+        var tue = new DateTime(2026, 12, 8);
+        Check(new DisplayPreference { WeekStartsOnSunday = false }.WeekStartOf(tue) == new DateTime(2026, 12, 7)
+            && new DisplayPreference { WeekStartsOnSunday = true }.WeekStartOf(tue) == new DateTime(2026, 12, 6),
+            "WeekStartOf supports Monday and Sunday start preferences");
+
+        // 3. 完成显示效果（划线 / 沉底 / 隐藏）与底层完成状态解耦
+        var prefAgenda = new Agenda(new InMemoryAgendaStore());
+        var d0 = DateTime.Today;
+        var doneId = prefAgenda.Save(null, "早间已完成", d0.AddHours(9), false, false, null, "工作");
+        prefAgenda.Complete(doneId, true, d0.AddHours(9).AddMinutes(5));
+        var open1 = prefAgenda.Save(null, "上午未完成", d0.AddHours(10), true, false, null, "工作");
+        var open2 = prefAgenda.Save(null, "下午未完成", d0.AddHours(14), true, false, null, "研发");
+
+        var pStore = new InMemoryDisplayPreferenceStore(DisplayPreference.CreateDefault());
+        var pWin = new Planner(prefAgenda, null, pStore);
+        var pPage = pWin.Page;
+        pWin.Content = null;
+        var rows = (StackPanel)pPage.FindName("Rows");
+        Check(rows.Children.Count == 3 && FindFirstCheckBoxTag(rows.Children[0]) == doneId,
+            "Strikethrough mode keeps chronological order in day view");
+
+        pWin.ApplyDisplayPreference(new DisplayPreference { CompletedEffect = CompletedDisplayMode.SinkBottom, WeekStartsOnSunday = true });
+        Check(rows.Children.Count == 3
+            && FindFirstCheckBoxTag(rows.Children[0]) == open1
+            && FindFirstCheckBoxTag(rows.Children[2]) == doneId,
+            "SinkBottom mode sinks completed items to bottom without altering data");
+
+        var weekLabel = ((TextBlock)pPage.FindName("RangeLabel")).Text;
+        var expectedSunStart = new DisplayPreference { WeekStartsOnSunday = true }.WeekStartOf(d0);
+        Check(weekLabel.StartsWith(expectedSunStart.ToString("M.d")),
+            "WeekStartsOnSunday updates planner week bar range");
+
+        pWin.ApplyDisplayPreference(new DisplayPreference { CompletedEffect = CompletedDisplayMode.Hide });
+        Check(rows.Children.Count == 2 && prefAgenda.Items.Single(e => e.Id == doneId).Completed,
+            "Hide mode hides completed items in day view while preserving Completed state");
+        ((Button)pPage.FindName("DoneView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(rows.Children.Count == 1,
+            "DoneView still displays completed items even when day view hides them");
+
+        // 4. DeskList 偏好持久化与重建恢复
+        var deskPrefPath = Path.Combine(root, "desk-pref.xml");
+        var deskStore = new XmlDisplayPreferenceStore(deskPrefPath);
+        var desk1 = new DeskList(prefAgenda, delegate { }, deskStore);
+        ((Slider)desk1.Page.FindName("Transparency")).Value = 40;
+        var pin1 = (CheckBox)desk1.Page.FindName("Pin");
+        pin1.IsChecked = false;
+        pin1.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var persistedDesk = new XmlDisplayPreferenceStore(deskPrefPath).Load();
+        Check(Math.Abs(persistedDesk.DeskTransparency - 40) < 0.001 && !persistedDesk.DeskPin,
+            "DeskList persists transparency and pin state changes to display preference store");
+
+        persistedDesk.DeskHasPosition = true;
+        persistedDesk.DeskLeft = 180;
+        persistedDesk.DeskTop = 120;
+        deskStore.Save(persistedDesk);
+        var desk2 = new DeskList(prefAgenda, delegate { }, new XmlDisplayPreferenceStore(deskPrefPath));
+        Check(Math.Abs(((Slider)desk2.Page.FindName("Transparency")).Value - 40) < 0.001
+            && !desk2.Topmost
+            && Math.Abs(desk2.Left - 180) < 1.0 && Math.Abs(desk2.Top - 120) < 1.0,
+            "DeskList restores persisted transparency, pin state, and window position");
+
+        // 5. DisplaySettings.xaml 控件验收与离屏截图
+        var displayPage = Layouts.Load("DisplaySettings.xaml");
+        Check(displayPage.FindName("CompletedEffectInput") != null
+            && displayPage.FindName("WeekStartInput") != null
+            && displayPage.FindName("MainTopmostInput") != null
+            && displayPage.FindName("GlobalHotkeysInput") != null
+            && displayPage.FindName("DeskTransparencyInput") != null
+            && displayPage.FindName("ResetDeskPositionButton") != null
+            && displayPage.FindName("SaveDisplayButton") != null,
+            "DisplaySettings.xaml exposes all display and desktop preference controls");
+        ((CheckBox)displayPage.FindName("GlobalHotkeysInput")).IsChecked = true;
+        Snapshot(displayPage, Path.Combine(outDir, "display-settings-preview.png"), 490, 565);
+    }
+
+    static string FindFirstCheckBoxTag(DependencyObject root)
+    {
+        if (root == null) return null;
+        var cb = root as CheckBox;
+        if (cb != null && cb.Tag is string) return (string)cb.Tag;
+        var panel = root as Panel;
+        if (panel != null)
+        {
+            foreach (var child in panel.Children.OfType<DependencyObject>())
+            {
+                var found = FindFirstCheckBoxTag(child);
+                if (found != null) return found;
+            }
+        }
+        var decorator = root as Decorator;
+        if (decorator != null && decorator.Child != null)
+            return FindFirstCheckBoxTag(decorator.Child);
+        var contentCtrl = root as ContentControl;
+        if (contentCtrl != null && contentCtrl.Content is DependencyObject)
+            return FindFirstCheckBoxTag((DependencyObject)contentCtrl.Content);
+        return null;
+    }
+
     static List<Button> FindVisualButtons(DependencyObject root)
     {
         var results = new List<Button>();
@@ -526,6 +655,7 @@ class Verify
             VerifyTeamAndTransfer(args[0]);
             VerifyNaturalTimeAndMetadata(args[0]);
             VerifySnoozeAndReminderPolicy(args[0], args[1]);
+            VerifyDisplayPreferenceAndPersistence(args[0], args[1]);
 
             // WPF UI, DeskList, CaptureDialog, Category/Search, and Offscreen Snapshots
             var sample = new Agenda(Path.Combine(args[0], "sample.xml"));

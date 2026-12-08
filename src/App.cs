@@ -22,8 +22,9 @@ namespace Shixu
                     var dir = Path.Combine(root, "ShixuPlanner");
                     var agenda = new Agenda(Path.Combine(dir, "agenda.xml"));
                     var policyStore = new XmlPolicyStore(Path.Combine(dir, "reminder-policy.xml"));
+                    var displayStore = new XmlDisplayPreferenceStore(Path.Combine(dir, "display-preference.xml"));
                     var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-                    app.Run(new Planner(agenda, policyStore));
+                    app.Run(new Planner(agenda, policyStore, displayStore));
                 }
                 catch (Exception ex) { MessageBox.Show("无法打开日程簿。\n" + ex.Message,"时序"); }
                 finally { guard.ReleaseMutex(); }

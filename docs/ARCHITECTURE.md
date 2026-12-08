@@ -13,6 +13,7 @@
 | 单次提醒改期与重开去重 | 待受控实测（注：设置实测含「启动时显示提醒」「60s 自动关闭」「节假日免打扰」开关） | ✅ 内存 SQLite 验通过 | ✅ `Verify.cs` 实机通过 |
 | 弹窗前崩溃防漏提醒（At-least-once） | 待受控实测 | ✅ 投递日志去重验通过 | ✅ `DeliverDue` 先展示后原子落盘 |
 | 提醒延时（Snooze）与投递策略 | ✅ 录屏实测 4 类预设 + 启动补发 / 60s 自动关闭 / 节假日免打扰 | 拟议扩展 | ✅ `Agenda.Snooze` + `ReminderPolicy` + `HolidayCalendar` + 可交互 `Toast` |
+| 显示偏好与双层快捷键 | ✅ 录屏实测完成划线/隐藏、一周起始日、置顶、全局热键与软件内快捷键 | 正交表现域 | ✅ `DisplayPreference` + `XmlDisplayPreferenceStore` + `GlobalHotkeys` + 浮窗位置/透明度持久化 |
 | 主窗口与桌面浮窗共享条目 ID | 录屏可见「云游」入口及提醒中心快捷勾选；写入联动待实测 | ✅ `desk_pins` 引用同一 `entry_id` | ✅ `Planner` 与 `DeskList` 共享 `Agenda` |
 | 个人周期事项（公历 + 农历 + 历史 + 撤回 + 跳过本期） | 录屏印证 `F6` 完成与 `F7` 时间轴同源（修改记录受隐私开关控制）；细节待实测 | ✅ 共享 `tests/spec-vectors.json` | ✅ `Recurrence.cs` + `CompletionRecord` + `SkipOccurrence` |
 | 单次实例改期覆写（仅改本次） | 待受控实测 | ✅ `occurrences` 覆写记录 | ✅ `Entry.BaseAt` + `RescheduleOccurrence` |
@@ -116,9 +117,9 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · EditorDialog · DeskList · ReminderSettingsDialog<br/>CaptureDialog · Toast · Labels · Layouts · Palette"]
-    APP --> STOR["src/Storage/<br/>XmlAgendaStore · XmlPolicyStore"]
-    PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment · CompletionRecord<br/>HolidayCalendar · ReminderPolicy · AgendaValidator<br/>IAgendaStore · Agenda · AgendaTransfer"]
+    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · EditorDialog · DeskList · ReminderSettingsDialog<br/>DisplaySettingsDialog · GlobalHotkeys · CaptureDialog · Toast · Labels · Layouts · Palette"]
+    APP --> STOR["src/Storage/<br/>XmlAgendaStore · XmlPolicyStore · XmlDisplayPreferenceStore"]
+    PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment · CompletionRecord<br/>HolidayCalendar · ReminderPolicy · DisplayPreference<br/>AgendaValidator · IAgendaStore · Agenda · AgendaTransfer"]
     PRES --> CAP["src/Capture/<br/>TodoExtractor · NaturalTimeParser"]
     STOR --> DOM
 ```
@@ -132,11 +133,13 @@ flowchart LR
 | `src/Domain/IAgendaStore.cs` | 存取边界接口与 `InMemoryAgendaStore` | `AgendaBook` |
 | `src/Domain/HolidayCalendar.cs` | 共享只读历法与法定节假日服务（供日历与免打扰复用） | 无外部依赖 |
 | `src/Domain/ReminderPolicy.cs` | 提醒投递策略模型、延时预设解析与 `IReminderPolicyStore` | 仅 `.NET BCL` |
+| `src/Domain/DisplayPreference.cs` | 显示与交互偏好模型（完成效果/周起始日/置顶/热键/浮窗持久化）与 `IDisplayPreferenceStore` | 仅 `.NET BCL` |
 | `src/Domain/AgendaValidator.cs` | 集中式加载/合并数据校验与规范化 | `Domain` 实体 |
 | `src/Domain/Agenda.cs` | 核心领域服务（增删改、覆写、延时 Snooze、跳过、完成/撤回、团队、搜索、策略化投递） | `Domain` 内部 |
 | `src/Domain/AgendaTransfer.cs` | Markdown / JSON 导出与跨存储迁移 | `Domain` 内部 |
 | `src/Storage/XmlAgendaStore.cs` | 业务日程文件 IO 层（v1–v4 XML 读写、刷盘原子替换） | 依赖 `Domain` |
 | `src/Storage/XmlPolicyStore.cs` | 提醒策略独立 XML 存储（不污染业务日程簿） | 依赖 `Domain` |
+| `src/Storage/XmlDisplayPreferenceStore.cs` | 显示偏好独立 XML 存储（不污染业务与投递策略） | 依赖 `Domain` |
 | `src/Capture/TodoExtractor.cs` | 自由文本待办候选切分（纯函数） | 无 |
 | `src/Capture/NaturalTimeParser.cs` | 本地中文自然语言时间解析与标题清洗（纯函数） | 无 |
 | `src/Presentation/` | WPF 视图层；窗口间零互相引用，共用 `Layouts`/`Palette`/`Labels` | 依赖 `Domain`、`Capture` |

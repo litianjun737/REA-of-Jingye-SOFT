@@ -1,0 +1,55 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F3F6FA" TextElement.FontFamily="Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#18293A" TextElement.FontSize="14">
+ <StackPanel Margin="26,22">
+  <TextBlock Text="显示与交互偏好" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,6"/>
+  <TextBlock Text="仅控制界面展示与窗口交互，不改变底层日程完成状态或历史记录。" Foreground="#526D80" FontSize="12" Margin="0,0,0,16"/>
+
+  <Border Background="White" CornerRadius="10" BorderBrush="#CEDBE5" BorderThickness="1" Padding="14,12" Margin="0,0,0,12">
+   <StackPanel>
+    <TextBlock Text="列表与日历视图" FontSize="13" FontWeight="SemiBold" Foreground="#49667D" Margin="0,0,0,10"/>
+    <Grid Margin="0,0,0,10">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
+     <TextBlock Text="已完成事项在日视图中的显示效果" VerticalAlignment="Center"/>
+     <ComboBox Name="CompletedEffectInput" Grid.Column="1" Height="30" SelectedIndex="0" VerticalContentAlignment="Center" AutomationProperties.Name="已完成事项显示效果">
+      <ComboBoxItem Content="保留划线"/>
+      <ComboBoxItem Content="划线并沉底"/>
+      <ComboBoxItem Content="列表中隐藏"/>
+     </ComboBox>
+    </Grid>
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
+     <TextBlock Text="每周视图起始日" VerticalAlignment="Center"/>
+     <ComboBox Name="WeekStartInput" Grid.Column="1" Height="30" SelectedIndex="0" VerticalContentAlignment="Center" AutomationProperties.Name="一周起始日">
+      <ComboBoxItem Content="从周一开始"/>
+      <ComboBoxItem Content="从周日开始"/>
+     </ComboBox>
+    </Grid>
+   </StackPanel>
+  </Border>
+
+  <Border Background="White" CornerRadius="10" BorderBrush="#CEDBE5" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
+   <StackPanel>
+    <TextBlock Text="窗口驻留与快捷键" FontSize="13" FontWeight="SemiBold" Foreground="#49667D" Margin="0,0,0,10"/>
+    <CheckBox Name="MainTopmostInput" Content="主窗口保持置顶" Margin="0,0,0,10" VerticalContentAlignment="Center"/>
+    <CheckBox Name="GlobalHotkeysInput" Margin="0,0,0,12" VerticalContentAlignment="Top">
+     <TextBlock Text="启用全局系统热键（Ctrl+Alt+Q 呼出/隐藏，Ctrl+Alt+C 快速录入）" TextWrapping="Wrap"/>
+    </CheckBox>
+    <DockPanel Margin="0,0,0,10" LastChildFill="True">
+     <TextBlock Text="桌面清单默认透明度" VerticalAlignment="Center" Margin="0,0,12,0"/>
+     <TextBlock Name="DeskTransparencyLabel" DockPanel.Dock="Right" Width="40" TextAlignment="Right" VerticalAlignment="Center" Foreground="#49667D" Text="15%"/>
+     <Slider Name="DeskTransparencyInput" Minimum="0" Maximum="55" Value="15" VerticalAlignment="Center" AutomationProperties.Name="桌面清单默认透明度"/>
+    </DockPanel>
+    <DockPanel Margin="0,0,0,8" LastChildFill="False">
+     <TextBlock Text="拖动或调整桌面清单大小后将自动记住位置" Foreground="#526D80" FontSize="12" VerticalAlignment="Center"/>
+     <Button Name="ResetDeskPositionButton" DockPanel.Dock="Right" Content="重置浮窗位置" Padding="10,4" FontSize="12" Foreground="#49667D"/>
+    </DockPanel>
+    <TextBlock Text="窗口内快捷键：Ctrl+F / Alt+C 搜索 · Ctrl+N 新建 · F6 已完成 · F8 今天 · Alt+Z 偏好" Foreground="#60788A" FontSize="11" TextWrapping="Wrap"/>
+   </StackPanel>
+  </Border>
+
+  <TextBlock Name="DisplayStatusText" MinHeight="20" Foreground="#0B607E" FontSize="12" Margin="0,2,0,8" TextWrapping="Wrap"/>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+   <Button Content="取消" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
+   <Button Name="SaveDisplayButton" Content="保存偏好" IsDefault="True" Background="#0B607E" Foreground="White" Padding="16,7"/>
+  </StackPanel>
+ </StackPanel>
+</Grid>

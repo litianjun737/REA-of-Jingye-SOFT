@@ -43,6 +43,7 @@
         <Button Name="Float" HorizontalContentAlignment="Left" Foreground="White" Content="桌面清单" Padding="14,10"/>
         <Button Name="Export" HorizontalContentAlignment="Left" Foreground="White" Content="导出备份" Padding="14,10"/>
         <Button Name="ReminderSettings" HorizontalContentAlignment="Left" Foreground="White" Content="提醒设置" Padding="14,10"/>
+        <Button Name="DisplaySettings" HorizontalContentAlignment="Left" Foreground="White" Content="显示偏好" Padding="14,10"/>
       </StackPanel>
       <StackPanel Grid.Row="2" Margin="9,0"><Border Height="1" Background="#365067" Margin="0,0,0,17"/>
         <TextBlock Text="●   本地日程簿" Foreground="#C1D8E3" FontSize="12"/>

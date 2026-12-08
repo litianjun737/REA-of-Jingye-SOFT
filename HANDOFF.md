@@ -1,6 +1,6 @@
 # Handoff：当前任务交接
 
-**状态日期 2026-12-08（第三轮迭代 · 第二阶段完成）。** 在第一阶段（内联快录 + 中文时间解析 + `Important`/`ColorTag`，已提交 `d7de557`）基础上，本轮完成第二阶段核心提醒引擎升级：① 落地共享只读历法服务 [src/Domain/HolidayCalendar.cs](src/Domain/HolidayCalendar.cs) 与独立投递策略域 [src/Domain/ReminderPolicy.cs](src/Domain/ReminderPolicy.cs) / [src/Storage/XmlPolicyStore.cs](src/Storage/XmlPolicyStore.cs)（持久化至同目录 `reminder-policy.xml`，不污染业务日程簿）；② 在 `Agenda` 实现 `Snooze` 延时（单次重装 + 周期任务保护原 `BaseAt` 锚点不漂移）与策略化 `DeliverDue`（启动离线补发开关、节假日免打扰、重要事项按间隔循环追提醒，严格保持 At-least-once）；③ 升级 [src/Presentation/Toast.cs](src/Presentation/Toast.cs) 为可交互提醒卡片（动态延时预设按钮 + 直接完成 + 重要事项常驻 / 普通提醒自动关闭），并新增「提醒设置」弹窗（[src/ReminderSettings.xaml](src/ReminderSettings.xaml) / [src/Presentation/ReminderSettingsDialog.cs](src/Presentation/ReminderSettingsDialog.cs)）；④ 全量回归测试跃升至 **100 / 100 PASS** 并通过 5 张离屏预览图目视验收。
+**状态日期 2026-12-08（第四轮迭代 · 第三阶段完成）。** 在前两阶段（内联快录/中文时间解析 `d7de557`、提醒延时 Snooze/投递策略 `c7f63c1`）基础上，本轮完成第三阶段显示偏好与双层快捷键解耦：① 新增独立显示偏好域 [src/Domain/DisplayPreference.cs](src/Domain/DisplayPreference.cs) 与 [src/Storage/XmlDisplayPreferenceStore.cs](src/Storage/XmlDisplayPreferenceStore.cs)（持久化至同目录 `display-preference.xml`，与业务日程簿和提醒策略三者严格分离）；② 落地「已完成事项显示效果」三种纯表现模式（`保留划线` / `划线并沉底` / `列表中隐藏`，不影响底层完成态与 `已完成` 视图）及「一周起始日（周一/周日）」动态切换；③ 落地桌面浮窗透明度、置顶与窗口位置/尺寸自动持久化及屏幕工作区越界钳制；④ 新增 Windows 全局热键封装 [src/Presentation/GlobalHotkeys.cs](src/Presentation/GlobalHotkeys.cs)（`Ctrl+Alt+Q` 呼出/隐藏、`Ctrl+Alt+C` 快速录入，冲突优雅降级）、窗口内快捷键与「显示偏好」设置弹窗（[src/DisplaySettings.xaml](src/DisplaySettings.xaml) / [src/Presentation/DisplaySettingsDialog.cs](src/Presentation/DisplaySettingsDialog.cs)）；⑤ 全量回归测试跃升至 **111 / 111 PASS** 并通过 6 张离屏预览图目视验收。
 
 ## 分支决策记录（为什么这样融合）
 
@@ -13,8 +13,8 @@
 | 工作项 | 已完成 | 待验证 / 后续 |
 | --- | --- | --- |
 | 竞品界面录屏分析 | 基于完整 388.8s 脱敏录屏二次校验更新 [docs/COMPETITOR_ANALYSIS_3.4.2.1.md](docs/COMPETITOR_ANALYSIS_3.4.2.1.md)（12 模块、六大低耦合边界：补齐 M12 隐私保护/审计开关、策略域三分与共享 `HolidayCalendar`）。 | 改期提醒次数、离线补发与浮窗写回仍待受控黑盒实测（清单见 [docs/orig-3.4.2.1-experiment-checklist.md](docs/orig-3.4.2.1-experiment-checklist.md)）。 |
-| 架构规范 | 更新 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 同步 `HolidayCalendar`、`ReminderPolicy`、`XmlPolicyStore`、`Snooze` 与可交互 `Toast`。 | 随第三阶段显示偏好/全局热键与统一时间轴演进同步更新。 |
-| 本地 WPF 原型（`src/`） | Windows `csc.exe` 零依赖构建通过；[tests/Verify.cs](tests/Verify.cs) **100 / 100 项 PASS**（涵盖原有 79 项全量回归 + 21 项新增：单次/周期 `Snooze` 锚点保护、重要事项间隔追提醒、启动离线补发开关、节假日免打扰、`XmlPolicyStore` 独立读写、可交互 `Toast` 卡片与 `ReminderSettings` 弹窗验收 + 5 张离屏快照目视验收）。 | 本机未安装 `.NET SDK`，`tests/CoreTests` 需在含 SDK 环境或 CI 复跑；声音听感、多显示器与混合 DPI 待实机人工体验。 |
+| 架构规范 | 更新 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 同步 `DisplayPreference`、`XmlDisplayPreferenceStore`、`GlobalHotkeys` 与 `DisplaySettingsDialog`。 | 随统一审计时间轴与实测校准演进同步更新。 |
+| 本地 WPF 原型（`src/`） | Windows `csc.exe` 零依赖构建通过；[tests/Verify.cs](tests/Verify.cs) **111 / 111 项 PASS**（涵盖原有 100 项全量回归 + 11 项新增：显示偏好独立读写与钳制、周一起算/周日起算、完成态划线/沉底/隐藏解耦不变量、桌面浮窗透明度/置顶/位置持久化与重建恢复、`DisplaySettings` 控件验收 + 6 张离屏快照目视验收）。 | 本机未安装 `.NET SDK`，`tests/CoreTests` 需在含 SDK 环境或 CI 复跑；声音听感、全局热键实机体验与混合 DPI 待人工验证。 |
 | 概念模型与迁移桥接 | 本机 Node.js `v24.14.0` 实测 `research/verify-model.mjs` **14 / 14 PASS**；修复 `tools/migrate-xml-sqlite.mjs` Windows CLI 入口并实测含 `Important`/`ColorTag` 的 XML↔SQLite 往返通过。 | 后续引入 `ReminderPolicy`/`Snooze` 时同步扩展概念模型用例。 |
 | 交付与分支治理 | 本机大体积 `录屏.mp4` 及 `*.mp4` 写入 `.git/info/exclude` 避免误传公开仓库；本机 SSH 认证与 `origin/main` 已打通。 | 视需要提交并推送本轮改动至 `origin/main`。 |
 
@@ -26,16 +26,15 @@
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Verify
 ```
 
-预期输出 `TOTAL PASSED: 100`，并在 `dist/` 生成 `Shixu.exe` 及 `preview.png`、`desktop-preview.png`、`editor-preview.png`、`toast-preview.png`、`settings-preview.png` 五张离屏预览图。
+预期输出 `TOTAL PASSED: 111`，并在 `dist/` 生成 `Shixu.exe` 及 `preview.png`、`desktop-preview.png`、`editor-preview.png`、`toast-preview.png`、`settings-preview.png`、`display-settings-preview.png` 六张离屏预览图。
 
 （本机 Node.js 22+ 环境下可同步运行 `node research/verify-model.mjs` 与 `node tools/migrate-xml-sqlite.mjs roundtrip <in.xml> <out.xml>`；在含 .NET SDK 环境下可运行 `dotnet run --project tests/CoreTests/CoreTests.csproj`。）
 
 ## 下一步建议
 
-1. **显示偏好与桌面驻留解耦（`DisplayPreference`，第三阶段首选）**：
-   - 独立存储完成态显示效果（划线 / 隐藏 / 置底）、桌面浮窗透明度与位置持久化、一周起始日、主面板置顶/嵌入桌面与基础全局热键（快速呼出、快速新建）。
-2. **统一本地审计时间轴与受控黑盒校准**：
-   - 在严格保护周期撤回 `CompletionRecord` 的前提下演进本地事件时间轴（按日期/分类/操作筛选与历史搜索）；
-   - 按 [docs/orig-3.4.2.1-experiment-checklist.md](docs/orig-3.4.2.1-experiment-checklist.md) 补齐原版 3.4.2.1 改期、离线补发与浮窗写回的受控黑盒实测。
+1. **统一本地事件时间轴（第四阶段）**：
+   - 在严格保护周期撤回 `CompletionRecord` 的前提下，演进可按日期段、分类、操作类型（新增/完成/删除）筛选与搜索的本地时间轴视图（对应竞品 M7）。
+2. **受控黑盒实测校准**：
+   - 按 [docs/orig-3.4.2.1-experiment-checklist.md](docs/orig-3.4.2.1-experiment-checklist.md) 补齐原版 3.4.2.1 改期、离线补发与浮窗写回的受控黑盒实测记录。
 
 阅读顺序见 [项目约定](AGENTS.md)、[决策背景](CONTEXT.md)、[架构规范](docs/ARCHITECTURE.md) 与 [竞品录屏分析](docs/COMPETITOR_ANALYSIS_3.4.2.1.md)。

@@ -26,9 +26,12 @@ namespace Shixu
 
         readonly Agenda agenda;
         readonly IReminderPolicyStore policyStore;
+        readonly IDisplayPreferenceStore displayStore;
+        readonly GlobalHotkeys hotkeys;
         readonly DispatcherTimer timer = new DispatcherTimer();
         public readonly Grid Page;
         ReminderPolicy policy;
+        DisplayPreference displayPref;
         DateTime day = DateTime.Today;
         string view = "day";
         string selectedCategory = "";
@@ -49,13 +52,17 @@ namespace Shixu
             return new TextBlock { Text = content, FontSize = size, Foreground = color, VerticalAlignment = VerticalAlignment.Center };
         }
 
-        public Planner(Agenda agenda, IReminderPolicyStore policyStore = null)
+        public Planner(Agenda agenda, IReminderPolicyStore policyStore = null, IDisplayPreferenceStore displayStore = null)
         {
             this.agenda = agenda;
             this.policyStore = policyStore ?? new InMemoryReminderPolicyStore();
+            this.displayStore = displayStore ?? new InMemoryDisplayPreferenceStore();
             this.policy = this.policyStore.Load();
+            this.displayPref = this.displayStore.Load();
+            this.hotkeys = new GlobalHotkeys(this, ToggleMainWindow, FocusQuickCapture);
             Title = "时序 · 本地日程簿";
             Width = 960; Height = 665; MinWidth = 770; MinHeight = 510;
+            Topmost = displayPref.MainTopmost;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Language = XmlLanguage.GetLanguage("zh-CN");
             Page = Layouts.Load("Main.xaml");
@@ -86,7 +93,7 @@ namespace Shixu
             {
                 if (desk == null)
                 {
-                    desk = new DeskList(agenda, delegate { Paint(false); });
+                    desk = new DeskList(agenda, delegate { Paint(false); }, displayStore);
                     desk.Closed += delegate { desk = null; };
                     desk.Show();
                 }
@@ -99,14 +106,26 @@ namespace Shixu
             };
             Find<Button>("Export").Click += delegate { ExportBackup(); };
             Find<Button>("ReminderSettings").Click += delegate { OpenReminderSettings(); };
+            Find<Button>("DisplaySettings").Click += delegate { OpenDisplaySettings(); };
             Find<Button>("Dismiss").Click += delegate { Find<Border>("Notice").Visibility = Visibility.Collapsed; };
 
             WireQuickCapture();
+            PreviewKeyDown += OnWindowShortcut;
 
             timer.Interval = TimeSpan.FromSeconds(1);
             timer.Tick += delegate { CheckDue(false); };
-            Loaded += delegate { CheckDue(true); timer.Start(); };
-            Closed += delegate { timer.Stop(); if (desk != null) desk.Close(); };
+            Loaded += delegate
+            {
+                ApplyGlobalHotkeys();
+                CheckDue(true);
+                timer.Start();
+            };
+            Closed += delegate
+            {
+                timer.Stop();
+                hotkeys.Dispose();
+                if (desk != null) desk.Close();
+            };
             Paint();
         }
 
@@ -176,10 +195,14 @@ namespace Shixu
             if (daily) PaintWeek(all, allCompletions);
 
             var filteredEntries = all.Where(e => MatchesCategory(e.EffectiveCategory) && MatchesQuery(e.Title, e.EffectiveCategory, e.Assignment)).ToList();
-            var shownEntries = filteredEntries
-                .Where(e => daily ? !e.Unscheduled && e.At.Date == day : e.Completed == (view == "done"))
-                .OrderBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title).ToList();
-            var shownHistory = view == "pending"
+            bool hideDoneInDay = daily && displayPref.CompletedEffect == CompletedDisplayMode.Hide;
+            bool sinkDoneInDay = daily && displayPref.CompletedEffect == CompletedDisplayMode.SinkBottom;
+            var matchedEntries = filteredEntries
+                .Where(e => daily ? (!e.Unscheduled && e.At.Date == day && (!hideDoneInDay || !e.Completed)) : e.Completed == (view == "done"));
+            var shownEntries = (sinkDoneInDay
+                ? matchedEntries.OrderBy(e => e.Completed).ThenBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title)
+                : matchedEntries.OrderBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title)).ToList();
+            var shownHistory = (view == "pending" || hideDoneInDay)
                 ? new List<CompletionRecord>()
                 : allCompletions
                     .Where(c => MatchesCategory(c.Category) && MatchesQuery(c.Title, c.Category, null)
@@ -210,7 +233,7 @@ namespace Shixu
 
         void PaintWeek(List<Entry> all, List<CompletionRecord> allCompletions)
         {
-            var start = day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+            var start = displayPref.WeekStartOf(day);
             var week = Find<UniformGrid>("Week");
             week.Children.Clear();
             DateTime end = start > DateTime.MaxValue.AddDays(-6) ? DateTime.MaxValue.Date : start.AddDays(6);
@@ -438,6 +461,89 @@ namespace Shixu
             string dnd = policy.HolidayDoNotDisturb ? "节假日免打扰已开启" : "节假日免打扰关闭";
             Warn("已更新提醒策略：" + dnd + " · 重要追提醒 "
                 + (policy.ImportantRepeatMinutes > 0 ? policy.ImportantRepeatMinutes + " 分钟" : "关闭"));
+        }
+
+        void OpenDisplaySettings()
+        {
+            var dialog = new DisplaySettingsDialog(displayStore, Page.Resources);
+            if (!dialog.ShowDialog(this)) return;
+            ApplyDisplayPreference(dialog.SavedPreference);
+            Warn("已更新显示偏好：" + DisplayPreference.DescribeCompletedEffect(displayPref.CompletedEffect)
+                + " · " + (displayPref.WeekStartsOnSunday ? "周日" : "周一") + "起算");
+        }
+
+        public void ApplyDisplayPreference(DisplayPreference next)
+        {
+            displayPref = (next ?? DisplayPreference.CreateDefault()).Normalize();
+            Topmost = displayPref.MainTopmost;
+            ApplyGlobalHotkeys();
+            Paint(false);
+            if (desk != null) desk.ApplyPreference(displayPref);
+        }
+
+        void ApplyGlobalHotkeys()
+        {
+            var failed = hotkeys.Apply(displayPref.EnableGlobalHotkeys);
+            if (failed.Count > 0)
+                Warn("全局热键冲突（已被其他程序占用）：" + String.Join("、", failed));
+        }
+
+        void ToggleMainWindow()
+        {
+            if (WindowState == WindowState.Minimized || !IsVisible)
+            {
+                Show();
+                WindowState = WindowState.Normal;
+                Activate();
+            }
+            else if (IsActive)
+            {
+                WindowState = WindowState.Minimized;
+            }
+            else
+            {
+                Activate();
+            }
+        }
+
+        void FocusQuickCapture()
+        {
+            if (!IsVisible) Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            if (view == "done") Pick("pending", day);
+            Find<TextBox>("QuickInput").Focus();
+        }
+
+        void OnWindowShortcut(object sender, KeyEventArgs e)
+        {
+            var mods = Keyboard.Modifiers;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if ((mods == ModifierKeys.Control && key == Key.F) || (mods == ModifierKeys.Alt && key == Key.C))
+            {
+                Find<TextBox>("SearchInput").Focus();
+                e.Handled = true;
+            }
+            else if (mods == ModifierKeys.Control && key == Key.N)
+            {
+                Edit(null);
+                e.Handled = true;
+            }
+            else if (mods == ModifierKeys.None && key == Key.F6)
+            {
+                Pick("done", day);
+                e.Handled = true;
+            }
+            else if (mods == ModifierKeys.None && key == Key.F8)
+            {
+                Pick("day", DateTime.Today);
+                e.Handled = true;
+            }
+            else if (mods == ModifierKeys.Alt && key == Key.Z)
+            {
+                OpenDisplaySettings();
+                e.Handled = true;
+            }
         }
 
         void SnoozeFromToast(string entryId, int minutes)
