@@ -78,6 +78,30 @@ namespace Shixu
             }
         }
 
+        public static Brush TimelineOpBg(TimelineOperation op)
+        {
+            switch (op)
+            {
+                case TimelineOperation.Create: return Of("#E7F7F0");
+                case TimelineOperation.Complete: return Of("#DFF3F8");
+                case TimelineOperation.Edit: return Of("#FFF3E2");
+                case TimelineOperation.Delete: return Of("#FDECEC");
+                default: return Of("#EDF2F7");
+            }
+        }
+
+        public static Brush TimelineOpFg(TimelineOperation op)
+        {
+            switch (op)
+            {
+                case TimelineOperation.Create: return Of("#1E7A53");
+                case TimelineOperation.Complete: return Of("#0B607E");
+                case TimelineOperation.Edit: return Of("#B56212");
+                case TimelineOperation.Delete: return Of("#B83B3B");
+                default: return Of("#466175");
+            }
+        }
+
         public static Brush Of(string value)
         {
             return (Brush)new BrushConverter().ConvertFromString(value);

@@ -19,6 +19,7 @@ namespace Shixu
         public bool WeekStartsOnSunday { get; set; }
         public bool MainTopmost { get; set; }
         public bool EnableGlobalHotkeys { get; set; }
+        public bool RecordEditsInTimeline { get; set; }
         public bool DeskPin { get; set; }
         public double DeskTransparency { get; set; }
         public bool DeskHasPosition { get; set; }

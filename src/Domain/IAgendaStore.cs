@@ -31,7 +31,8 @@ namespace Shixu
             {
                 Version = source.Version,
                 Entries = source.Entries == null ? new List<Entry>() : source.Entries.Select(e => e.Copy()).ToList(),
-                Completions = source.Completions == null ? new List<CompletionRecord>() : source.Completions.Select(c => c.Copy()).ToList()
+                Completions = source.Completions == null ? new List<CompletionRecord>() : source.Completions.Select(c => c.Copy()).ToList(),
+                Timeline = source.Timeline == null ? new List<TimelineEvent>() : source.Timeline.Select(t => t.Copy()).ToList()
             };
         }
     }

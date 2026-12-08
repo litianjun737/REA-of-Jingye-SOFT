@@ -14,6 +14,7 @@
 | 弹窗前崩溃防漏提醒（At-least-once） | 待受控实测 | ✅ 投递日志去重验通过 | ✅ `DeliverDue` 先展示后原子落盘 |
 | 提醒延时（Snooze）与投递策略 | ✅ 录屏实测 4 类预设 + 启动补发 / 60s 自动关闭 / 节假日免打扰 | 拟议扩展 | ✅ `Agenda.Snooze` + `ReminderPolicy` + `HolidayCalendar` + 可交互 `Toast` |
 | 显示偏好与双层快捷键 | ✅ 录屏实测完成划线/隐藏、一周起始日、置顶、全局热键与软件内快捷键 | 正交表现域 | ✅ `DisplayPreference` + `XmlDisplayPreferenceStore` + `GlobalHotkeys` + 浮窗位置/透明度持久化 |
+| 统一本地事件时间轴与审计保护 | ✅ 录屏实证 `F6`/`F7` 同源 + 修改记录隐私开关 + 清理日志 | 独立审计流 | ✅ `TimelineEvent` + `QueryTimeline` 4维筛选 + `ClearTimeline` 严格保护 `CompletionRecord` |
 | 主窗口与桌面浮窗共享条目 ID | 录屏可见「云游」入口及提醒中心快捷勾选；写入联动待实测 | ✅ `desk_pins` 引用同一 `entry_id` | ✅ `Planner` 与 `DeskList` 共享 `Agenda` |
 | 个人周期事项（公历 + 农历 + 历史 + 撤回 + 跳过本期） | 录屏印证 `F6` 完成与 `F7` 时间轴同源（修改记录受隐私开关控制）；细节待实测 | ✅ 共享 `tests/spec-vectors.json` | ✅ `Recurrence.cs` + `CompletionRecord` + `SkipOccurrence` |
 | 单次实例改期覆写（仅改本次） | 待受控实测 | ✅ `occurrences` 覆写记录 | ✅ `Entry.BaseAt` + `RescheduleOccurrence` |
@@ -119,7 +120,7 @@ stateDiagram-v2
 flowchart LR
     APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · EditorDialog · DeskList · ReminderSettingsDialog<br/>DisplaySettingsDialog · GlobalHotkeys · CaptureDialog · Toast · Labels · Layouts · Palette"]
     APP --> STOR["src/Storage/<br/>XmlAgendaStore · XmlPolicyStore · XmlDisplayPreferenceStore"]
-    PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment · CompletionRecord<br/>HolidayCalendar · ReminderPolicy · DisplayPreference<br/>AgendaValidator · IAgendaStore · Agenda · AgendaTransfer"]
+    PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment · CompletionRecord<br/>TimelineEvent · HolidayCalendar · ReminderPolicy · DisplayPreference<br/>AgendaValidator · IAgendaStore · Agenda · AgendaTransfer"]
     PRES --> CAP["src/Capture/<br/>TodoExtractor · NaturalTimeParser"]
     STOR --> DOM
 ```
@@ -129,7 +130,8 @@ flowchart LR
 | `src/Domain/Entry.cs` | 条目实体与自身到期/状态判断 | 无外部依赖 |
 | `src/Domain/Recurrence.cs` | 公历/农历周期规则与无上限锚点推算 | 仅 `.NET BCL` |
 | `src/Domain/TeamAssignment.cs` | 团队指派模式（`Single/Any/All`）与成员进度聚合 | 仅 `.NET BCL` |
-| `src/Domain/CompletionRecord.cs` | 完成历史快照与 `AgendaBook` 聚合根 | `Entry` |
+| `src/Domain/CompletionRecord.cs` | 不可变周期完成快照与 `AgendaBook` 聚合根 | `Entry`、`TimelineEvent` |
+| `src/Domain/TimelineEvent.cs` | 本地操作审计事件快照（与周期回滚快照分离，防误清） | 无外部依赖 |
 | `src/Domain/IAgendaStore.cs` | 存取边界接口与 `InMemoryAgendaStore` | `AgendaBook` |
 | `src/Domain/HolidayCalendar.cs` | 共享只读历法与法定节假日服务（供日历与免打扰复用） | 无外部依赖 |
 | `src/Domain/ReminderPolicy.cs` | 提醒投递策略模型、延时预设解析与 `IReminderPolicyStore` | 仅 `.NET BCL` |

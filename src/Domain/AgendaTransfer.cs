@@ -66,6 +66,25 @@ namespace Shixu
                 }
                 sb.AppendLine();
             }
+
+            var timelineEvents = book.Timeline ?? new List<TimelineEvent>();
+            if (timelineEvents.Count > 0)
+            {
+                sb.AppendLine("## 本地事件时间轴");
+                sb.AppendLine();
+                foreach (var t in timelineEvents.OrderByDescending(x => x.OccurredAt))
+                {
+                    string detail = String.IsNullOrWhiteSpace(t.Detail) ? "" : " · " + t.Detail;
+                    sb.AppendFormat("- `{0}` 【{1}】{2}  `{3}{4}`",
+                        t.OccurredAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                        TimelineEvent.OperationLabel(t.Operation),
+                        t.Title,
+                        String.IsNullOrWhiteSpace(t.Category) ? Entry.DefaultCategory : t.Category,
+                        detail);
+                    sb.AppendLine();
+                }
+                sb.AppendLine();
+            }
             return sb.ToString();
         }
 
@@ -149,6 +168,23 @@ namespace Shixu
                 sb.AppendLine("      \"completedBy\": " + (String.IsNullOrWhiteSpace(c.CompletedBy) ? "null" : JsonString(c.CompletedBy)));
                 sb.Append("    }");
                 sb.AppendLine(i + 1 < completions.Count ? "," : "");
+            }
+            sb.AppendLine("  ],");
+            var timelineEvents = book.Timeline ?? new List<TimelineEvent>();
+            sb.AppendLine("  \"timeline\": [");
+            for (int i = 0; i < timelineEvents.Count; i++)
+            {
+                var t = timelineEvents[i];
+                sb.AppendLine("    {");
+                sb.AppendLine("      \"id\": " + JsonString(t.Id) + ",");
+                sb.AppendLine("      \"entryId\": " + JsonString(t.EntryId ?? "") + ",");
+                sb.AppendLine("      \"operation\": " + JsonString(t.Operation.ToString()) + ",");
+                sb.AppendLine("      \"title\": " + JsonString(t.Title) + ",");
+                sb.AppendLine("      \"category\": " + JsonString(String.IsNullOrWhiteSpace(t.Category) ? Entry.DefaultCategory : t.Category) + ",");
+                sb.AppendLine("      \"occurredAt\": " + JsonString(FormatIso(t.OccurredAt)) + ",");
+                sb.AppendLine("      \"detail\": " + JsonString(t.Detail ?? ""));
+                sb.Append("    }");
+                sb.AppendLine(i + 1 < timelineEvents.Count ? "," : "");
             }
             sb.AppendLine("  ]");
             sb.AppendLine("}");

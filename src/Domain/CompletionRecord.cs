@@ -32,12 +32,14 @@ namespace Shixu
         public int Version { get; set; }
         public List<Entry> Entries { get; set; }
         public List<CompletionRecord> Completions { get; set; }
+        public List<TimelineEvent> Timeline { get; set; }
 
         public AgendaBook()
         {
             Version = CurrentVersion;
             Entries = new List<Entry>();
             Completions = new List<CompletionRecord>();
+            Timeline = new List<TimelineEvent>();
         }
     }
 }

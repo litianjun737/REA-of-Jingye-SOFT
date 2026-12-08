@@ -59,6 +59,7 @@ namespace Shixu
             this.displayStore = displayStore ?? new InMemoryDisplayPreferenceStore();
             this.policy = this.policyStore.Load();
             this.displayPref = this.displayStore.Load();
+            this.agenda.RecordEditsInTimeline = this.displayPref.RecordEditsInTimeline;
             this.hotkeys = new GlobalHotkeys(this, ToggleMainWindow, FocusQuickCapture);
             Title = "时序 · 本地日程簿";
             Width = 960; Height = 665; MinWidth = 770; MinHeight = 510;
@@ -71,6 +72,7 @@ namespace Shixu
             Find<Button>("DayView").Click += delegate { Pick("day", day); };
             Find<Button>("PendingView").Click += delegate { Pick("pending", day); };
             Find<Button>("DoneView").Click += delegate { Pick("done", day); };
+            Find<Button>("TimelineView").Click += delegate { Pick("timeline", day); };
             Find<Button>("Prev").Click += delegate { MoveWeek(-7); };
             Find<Button>("Next").Click += delegate { MoveWeek(7); };
             Find<Button>("Today").Click += delegate { Pick("day", DateTime.Today); };
@@ -110,6 +112,7 @@ namespace Shixu
             Find<Button>("Dismiss").Click += delegate { Find<Border>("Notice").Visibility = Visibility.Collapsed; };
 
             WireQuickCapture();
+            WireTimelineControls();
             PreviewKeyDown += OnWindowShortcut;
 
             timer.Interval = TimeSpan.FromSeconds(1);
@@ -182,13 +185,26 @@ namespace Shixu
         {
             SyncCategoryFilter();
             bool daily = view == "day";
-            Find<TextBlock>("Heading").Text = daily ? day.ToString("M月d日 dddd", Zh) : view == "pending" ? "全部待办" : "已完成";
-            Find<TextBlock>("MonthLabel").Text = daily ? day.ToString("yyyy 年 MM 月", Zh) : "我的日程簿";
+            bool timelineMode = view == "timeline";
+            Find<TextBlock>("Heading").Text = daily ? day.ToString("M月d日 dddd", Zh)
+                : view == "pending" ? "全部待办"
+                : timelineMode ? "事件时间轴" : "已完成";
+            Find<TextBlock>("MonthLabel").Text = daily ? day.ToString("yyyy 年 MM 月", Zh)
+                : timelineMode ? "本地操作审计 · 不影响周期撤回" : "我的日程簿";
             Find<StackPanel>("WeekPanel").Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
-            Find<Border>("QuickBar").Visibility = view == "done" ? Visibility.Collapsed : Visibility.Visible;
+            Find<Border>("QuickBar").Visibility = (view == "done" || timelineMode) ? Visibility.Collapsed : Visibility.Visible;
+            Find<Border>("TimelineFilterBar").Visibility = timelineMode ? Visibility.Visible : Visibility.Collapsed;
             Find<Button>("DayView").Background = daily ? Palette.NavActive : Palette.Clear;
             Find<Button>("PendingView").Background = view == "pending" ? Palette.NavActive : Palette.Clear;
             Find<Button>("DoneView").Background = view == "done" ? Palette.NavActive : Palette.Clear;
+            Find<Button>("TimelineView").Background = timelineMode ? Palette.NavActive : Palette.Clear;
+
+            if (timelineMode)
+            {
+                PaintTimeline();
+                if (syncDesk && desk != null) desk.Refresh();
+                return;
+            }
 
             var all = agenda.Items.ToList();
             var allCompletions = agenda.Completions.ToList();
@@ -511,8 +527,134 @@ namespace Shixu
             if (!IsVisible) Show();
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
-            if (view == "done") Pick("pending", day);
+            if (view == "done" || view == "timeline") Pick("pending", day);
             Find<TextBox>("QuickInput").Focus();
+        }
+
+        void WireTimelineControls()
+        {
+            var recordEdits = Find<CheckBox>("TimelineRecordEditsCheck");
+            recordEdits.IsChecked = displayPref.RecordEditsInTimeline;
+            recordEdits.Click += delegate
+            {
+                bool enabled = recordEdits.IsChecked == true;
+                agenda.RecordEditsInTimeline = enabled;
+                displayPref.RecordEditsInTimeline = enabled;
+                try { displayStore.Save(displayPref); } catch { }
+                Warn(enabled ? "已开启「记录修改操作」至时间轴" : "已关闭「记录修改操作」（仅记录新增/完成/删除/跳过/延时）");
+            };
+            Find<ComboBox>("TimelineOpFilter").SelectionChanged += delegate
+            {
+                if (view == "timeline") Paint(false);
+            };
+            Find<ComboBox>("TimelineRangeFilter").SelectionChanged += delegate
+            {
+                if (view == "timeline") Paint(false);
+            };
+            Find<Button>("TimelineClearButton").Click += delegate
+            {
+                try
+                {
+                    int removed = agenda.ClearTimeline();
+                    Warn(removed > 0
+                        ? "已清理 " + removed + " 条时间轴审计日志（活跃条目与周期完成记录不受影响）"
+                        : "当前没有可清理的时间轴日志");
+                    Paint(false);
+                }
+                catch (Exception ex) { Warn("清理失败：" + ex.Message); }
+            };
+        }
+
+        void PaintTimeline()
+        {
+            var opBox = Find<ComboBox>("TimelineOpFilter");
+            var rangeBox = Find<ComboBox>("TimelineRangeFilter");
+            TimelineOperation? op = opBox.SelectedIndex > 0 ? (TimelineOperation?)(opBox.SelectedIndex - 1) : null;
+            DateTime? fromDate = null;
+            DateTime? toDate = null;
+            if (rangeBox.SelectedIndex == 1) { fromDate = DateTime.Today; toDate = DateTime.Today; }
+            else if (rangeBox.SelectedIndex == 2) { fromDate = DateTime.Today.AddDays(-6); toDate = DateTime.Today; }
+            else if (rangeBox.SelectedIndex == 3) { fromDate = DateTime.Today.AddDays(-29); toDate = DateTime.Today; }
+
+            var events = agenda.QueryTimeline(op, selectedCategory, searchQuery, fromDate, toDate);
+            Find<TextBlock>("ListTitle").Text = "时间轴记录";
+            Find<TextBlock>("Count").Text = events.Count + " 条";
+
+            var rows = Find<StackPanel>("Rows");
+            rows.Children.Clear();
+            string lastMonth = null;
+            foreach (var ev in events)
+            {
+                string monthKey = ev.OccurredAt.ToString("yyyy 年 MM 月", Zh);
+                if (monthKey != lastMonth)
+                {
+                    lastMonth = monthKey;
+                    rows.Children.Add(new TextBlock
+                    {
+                        Text = monthKey,
+                        FontSize = 12,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = Palette.Accent,
+                        Margin = new Thickness(4, rows.Children.Count == 0 ? 8 : 14, 0, 4)
+                    });
+                }
+                rows.Children.Add(TimelineRow(ev));
+            }
+
+            Find<StackPanel>("Empty").Visibility = events.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            bool filtering = op.HasValue || fromDate.HasValue || !String.IsNullOrEmpty(selectedCategory) || !String.IsNullOrWhiteSpace(searchQuery);
+            Find<TextBlock>("EmptyText").Text = filtering ? "当前筛选条件下没有时间轴记录" : "还没有时间轴操作记录";
+            Find<Button>("EmptyAdd").Visibility = Visibility.Collapsed;
+        }
+
+        FrameworkElement TimelineRow(TimelineEvent ev)
+        {
+            var grid = new Grid { Margin = new Thickness(2, 6, 4, 6) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+
+            var dot = new Border
+            {
+                Width = 8,
+                Height = 8,
+                CornerRadius = new CornerRadius(4),
+                Background = Palette.TimelineOpFg(ev.Operation),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(2, 0, 10, 0)
+            };
+            grid.Children.Add(dot);
+
+            var stamp = Text(ev.OccurredAt.ToString("MM/dd HH:mm:ss"), 12, Palette.Stamp);
+            stamp.FontFamily = new FontFamily("Consolas, Microsoft YaHei UI");
+            Grid.SetColumn(stamp, 1);
+            grid.Children.Add(stamp);
+
+            var badge = new Border
+            {
+                Background = Palette.TimelineOpBg(ev.Operation),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(7, 2, 7, 2),
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = Text(TimelineEvent.OperationLabel(ev.Operation), 12, Palette.TimelineOpFg(ev.Operation))
+            };
+            Grid.SetColumn(badge, 2);
+            grid.Children.Add(badge);
+
+            var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var title = Text(ev.Title, 14, Palette.Ink);
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            details.Children.Add(title);
+
+            string cat = String.IsNullOrWhiteSpace(ev.Category) ? Entry.DefaultCategory : ev.Category;
+            string meta = String.IsNullOrWhiteSpace(ev.Detail) ? cat : cat + "  ·  " + ev.Detail;
+            details.Children.Add(Text(meta, 12, Palette.Muted));
+            Grid.SetColumn(details, 3);
+            grid.Children.Add(details);
+
+            return new Border { Child = grid, BorderBrush = Palette.Divider, BorderThickness = new Thickness(0, 0, 0, 1) };
         }
 
         void OnWindowShortcut(object sender, KeyEventArgs e)
@@ -532,6 +674,11 @@ namespace Shixu
             else if (mods == ModifierKeys.None && key == Key.F6)
             {
                 Pick("done", day);
+                e.Handled = true;
+            }
+            else if (mods == ModifierKeys.None && key == Key.F7)
+            {
+                Pick("timeline", day);
                 e.Handled = true;
             }
             else if (mods == ModifierKeys.None && key == Key.F8)

@@ -38,6 +38,7 @@
         <Button Name="DayView" HorizontalContentAlignment="Left" Foreground="White" Content="每日安排" Margin="0,2" Padding="14,11"/>
         <Button Name="PendingView" HorizontalContentAlignment="Left" Foreground="White" Content="全部待办" Margin="0,2" Padding="14,11"/>
         <Button Name="DoneView" HorizontalContentAlignment="Left" Foreground="White" Content="已完成" Margin="0,2" Padding="14,11"/>
+        <Button Name="TimelineView" HorizontalContentAlignment="Left" Foreground="White" Content="事件时间轴" Margin="0,2" Padding="14,11"/>
         <Border Height="1" Background="#365067" Margin="12,16"/>
         <Button Name="Capture" HorizontalContentAlignment="Left" Foreground="White" Content="从文本提取待办" Padding="14,10"/>
         <Button Name="Float" HorizontalContentAlignment="Left" Foreground="White" Content="桌面清单" Padding="14,10"/>
@@ -128,6 +129,31 @@
           </StackPanel>
         </Border>
       </StackPanel>
+    </Border>
+    <Border Name="TimelineFilterBar" Grid.Row="4" CornerRadius="10" BorderBrush="#CEDBE5" BorderThickness="1" Background="White" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
+      <DockPanel LastChildFill="False">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="操作" Foreground="#526D80" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <ComboBox Name="TimelineOpFilter" MinWidth="92" Height="28" SelectedIndex="0" Margin="0,0,12,0" VerticalContentAlignment="Center" AutomationProperties.Name="按操作类型筛选">
+            <ComboBoxItem Content="全部操作"/>
+            <ComboBoxItem Content="新增"/>
+            <ComboBoxItem Content="完成"/>
+            <ComboBoxItem Content="修改"/>
+            <ComboBoxItem Content="删除"/>
+            <ComboBoxItem Content="跳过"/>
+            <ComboBoxItem Content="延时"/>
+          </ComboBox>
+          <TextBlock Text="时间" Foreground="#526D80" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <ComboBox Name="TimelineRangeFilter" MinWidth="92" Height="28" SelectedIndex="0" Margin="0,0,14,0" VerticalContentAlignment="Center" AutomationProperties.Name="按时间段筛选">
+            <ComboBoxItem Content="全部时间"/>
+            <ComboBoxItem Content="今天"/>
+            <ComboBoxItem Content="近 7 天"/>
+            <ComboBoxItem Content="近 30 天"/>
+          </ComboBox>
+          <CheckBox Name="TimelineRecordEditsCheck" Content="记录修改操作" VerticalAlignment="Center" VerticalContentAlignment="Center" FontSize="12" Foreground="#49667D" ToolTip="隐私审计开关：关闭时只记录新增/完成/删除/跳过/延时，不记录编辑修改"/>
+        </StackPanel>
+        <Button Name="TimelineClearButton" DockPanel.Dock="Right" Content="清理日志" Padding="10,4" FontSize="12" Foreground="#9F3A28" ToolTip="仅清理时间轴审计日志，不影响活跃条目与周期完成撤回"/>
+      </DockPanel>
     </Border>
     <Border Grid.Row="5" CornerRadius="12" BorderBrush="#CEDBE5" BorderThickness="1" Background="White" Padding="16,6">
       <Grid>

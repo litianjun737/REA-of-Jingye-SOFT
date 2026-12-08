@@ -251,7 +251,7 @@ class Verify
         var targetStore = new InMemoryAgendaStore();
         int firstMerge = AgendaTransfer.Migrate(store, targetStore);
         int secondMerge = AgendaTransfer.Migrate(store, targetStore);
-        Check(firstMerge == snapshot.Entries.Count + snapshot.Completions.Count && secondMerge == 0,
+        Check(firstMerge == snapshot.Entries.Count + snapshot.Completions.Count + snapshot.Timeline.Count && secondMerge == 0,
             "cross-store migration and merge are idempotent");
 
         agenda.Delete(teamAllId);
@@ -575,6 +575,89 @@ class Verify
         Snapshot(displayPage, Path.Combine(outDir, "display-settings-preview.png"), 490, 565);
     }
 
+    static void VerifyTimelineAuditAndProtection(string root, string outDir)
+    {
+        var tlPath = Path.Combine(root, "timeline.xml");
+        var agenda = new Agenda(tlPath);
+        var today = DateTime.Today;
+
+        // 1. 默认关闭 RecordEditsInTimeline：记 Create/Complete/Snooze/Skip/Delete，不记 Edit
+        var e1 = agenda.Save(null, "编写时间轴设计", today.AddHours(9), true, false, null, "研发");
+        agenda.Save(e1, "编写时间轴设计（微调）", today.AddHours(9), true, false, null, "研发");
+        Check(agenda.QueryTimeline(TimelineOperation.Create).Count == 1
+            && agenda.QueryTimeline(TimelineOperation.Edit).Count == 0,
+            "timeline records Create by default and suppresses Edit when audit switch is off");
+
+        agenda.RecordEditsInTimeline = true;
+        agenda.Save(e1, "编写时间轴设计（定稿）", today.AddHours(10), true, false, null, "研发");
+        Check(agenda.QueryTimeline(TimelineOperation.Edit).Count == 1,
+            "enabling RecordEditsInTimeline records Edit events");
+
+        agenda.Snooze(e1, TimeSpan.FromMinutes(15), today.AddHours(10));
+        agenda.Complete(e1, true, today.AddHours(10).AddMinutes(20));
+
+        var recId = agenda.Save(null, "每日晨会", today.AddHours(8), true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Daily, Interval = 1 }, "工作");
+        agenda.SkipOccurrence(recId, today.AddHours(8));
+        var nextMorning = agenda.Items.Single(x => x.Id == recId).At;
+        agenda.Complete(recId, true, nextMorning.AddMinutes(5));
+
+        var delId = agenda.Save(null, "临时草稿", today.AddHours(18), false, false, null, "个人");
+        agenda.Delete(delId);
+
+        // 2. XML 持久化与 4 维查询验证
+        var reloaded = new Agenda(tlPath);
+        Check(reloaded.QueryTimeline(TimelineOperation.Create).Count == 3
+            && reloaded.QueryTimeline(TimelineOperation.Edit).Count == 1
+            && reloaded.QueryTimeline(TimelineOperation.Snooze).Count == 1
+            && reloaded.QueryTimeline(TimelineOperation.Skip).Count == 1
+            && reloaded.QueryTimeline(TimelineOperation.Complete).Count == 2
+            && reloaded.QueryTimeline(TimelineOperation.Delete).Count == 1,
+            "all six timeline operation types persist and query accurately");
+
+        Check(reloaded.QueryTimeline(null, "研发", "定稿", today, today).Count >= 1
+            && reloaded.QueryTimeline(TimelineOperation.Delete, "个人", "草稿", today, today).Count == 1,
+            "QueryTimeline filters by operation, category, keyword, and date range");
+
+        var snap = reloaded.ExportSnapshot();
+        Check(AgendaTransfer.ExportMarkdown(snap).Contains("## 本地事件时间轴")
+            && AgendaTransfer.ExportJson(snap).Contains("\"timeline\":"),
+            "markdown and json export include timeline audit trail");
+
+        // 3. WPF 时间轴视图渲染、筛选与离屏截图
+        var dispStore = new InMemoryDisplayPreferenceStore(DisplayPreference.CreateDefault());
+        var win = new Planner(reloaded, null, dispStore);
+        var page = win.Page;
+        win.Content = null;
+        page.Language = XmlLanguage.GetLanguage("zh-CN");
+        ((Button)page.FindName("TimelineView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(((Border)page.FindName("TimelineFilterBar")).Visibility == Visibility.Visible
+            && ((Border)page.FindName("QuickBar")).Visibility == Visibility.Collapsed
+            && ((TextBlock)page.FindName("Count")).Text == "9 条",
+            "TimelineView switches header, shows filter bar, and displays all timeline records");
+        Snapshot(page, Path.Combine(outDir, "timeline-preview.png"), 960, 625);
+
+        ((ComboBox)page.FindName("TimelineOpFilter")).SelectedIndex = 2; // 完成
+        Check(((TextBlock)page.FindName("Count")).Text == "2 条",
+            "TimelineOpFilter filters visible timeline rows by operation");
+        ((ComboBox)page.FindName("TimelineOpFilter")).SelectedIndex = 0;
+
+        var editCheck = (CheckBox)page.FindName("TimelineRecordEditsCheck");
+        editCheck.IsChecked = true;
+        editCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(reloaded.RecordEditsInTimeline && dispStore.Load().RecordEditsInTimeline,
+            "TimelineRecordEditsCheck persists audit edit switch to display preferences");
+
+        // 4. 核心保护不变量：清理时间轴绝不破坏周期完成记录与最近一期撤回！
+        var compRecord = reloaded.Completions.Single(c => c.EntryId == recId);
+        int cleared = reloaded.ClearTimeline();
+        Check(cleared == 9 && reloaded.Timeline.Count() == 0 && reloaded.Completions.Count() == 1,
+            "ClearTimeline removes audit logs while keeping CompletionRecord intact");
+        reloaded.UndoCompletion(compRecord.Id);
+        Check(reloaded.Items.Single(e => e.Id == recId).At == nextMorning,
+            "UndoCompletion still rolls back recurring entry after timeline log is cleared");
+    }
+
     static string FindFirstCheckBoxTag(DependencyObject root)
     {
         if (root == null) return null;
@@ -656,6 +739,7 @@ class Verify
             VerifyNaturalTimeAndMetadata(args[0]);
             VerifySnoozeAndReminderPolicy(args[0], args[1]);
             VerifyDisplayPreferenceAndPersistence(args[0], args[1]);
+            VerifyTimelineAuditAndProtection(args[0], args[1]);
 
             // WPF UI, DeskList, CaptureDialog, Category/Search, and Offscreen Snapshots
             var sample = new Agenda(Path.Combine(args[0], "sample.xml"));

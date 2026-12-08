@@ -31,7 +31,7 @@ namespace Shixu
             return trimmed;
         }
 
-        public static void ValidateAndNormalize(List<Entry> entryList, List<CompletionRecord> completionList)
+        public static void ValidateAndNormalize(List<Entry> entryList, List<CompletionRecord> completionList, List<TimelineEvent> timelineList = null)
         {
             if (entryList == null || completionList == null)
                 throw new InvalidDataException("日程文件中存在无效记录。");
@@ -96,6 +96,20 @@ namespace Shixu
             foreach (var c in completionList)
             {
                 c.Category = NormalizeCategory(c.Category, true);
+            }
+
+            if (timelineList != null)
+            {
+                if (timelineList.Any(t => t == null || String.IsNullOrWhiteSpace(t.Id) || String.IsNullOrWhiteSpace(t.Title))
+                    || timelineList.GroupBy(t => t.Id).Any(g => g.Count() > 1))
+                    throw new InvalidDataException("日程文件中存在无效的时间轴记录。");
+                foreach (var t in timelineList)
+                {
+                    t.Category = NormalizeCategory(t.Category, true);
+                    if (!Enum.IsDefined(typeof(TimelineOperation), t.Operation))
+                        t.Operation = TimelineOperation.Create;
+                    if (t.Detail == null) t.Detail = "";
+                }
             }
         }
     }

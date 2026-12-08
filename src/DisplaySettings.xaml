@@ -42,7 +42,7 @@
      <TextBlock Text="拖动或调整桌面清单大小后将自动记住位置" Foreground="#526D80" FontSize="12" VerticalAlignment="Center"/>
      <Button Name="ResetDeskPositionButton" DockPanel.Dock="Right" Content="重置浮窗位置" Padding="10,4" FontSize="12" Foreground="#49667D"/>
     </DockPanel>
-    <TextBlock Text="窗口内快捷键：Ctrl+F / Alt+C 搜索 · Ctrl+N 新建 · F6 已完成 · F8 今天 · Alt+Z 偏好" Foreground="#60788A" FontSize="11" TextWrapping="Wrap"/>
+    <TextBlock Text="窗口内快捷键：Ctrl+F / Alt+C 搜索 · Ctrl+N 新建 · F6 已完成 · F7 时间轴 · F8 今天 · Alt+Z 偏好" Foreground="#60788A" FontSize="11" TextWrapping="Wrap"/>
    </StackPanel>
   </Border>
 

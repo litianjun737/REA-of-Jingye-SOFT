@@ -40,7 +40,8 @@ namespace Shixu
                         {
                             Version = 1,
                             Entries = legacy ?? new List<Entry>(),
-                            Completions = new List<CompletionRecord>()
+                            Completions = new List<CompletionRecord>(),
+                            Timeline = new List<TimelineEvent>()
                         };
                     }
                     if (reader.LocalName == "AgendaBook")
@@ -49,6 +50,7 @@ namespace Shixu
                         if (book == null) throw new InvalidDataException("日程文件内容为空。");
                         if (book.Entries == null) book.Entries = new List<Entry>();
                         if (book.Completions == null) book.Completions = new List<CompletionRecord>();
+                        if (book.Timeline == null) book.Timeline = new List<TimelineEvent>();
                         return book;
                     }
                     throw new InvalidDataException("无法识别的日程文件格式。");
