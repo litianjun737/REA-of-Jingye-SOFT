@@ -5,23 +5,37 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Shixu
 {
     /// <summary>
     /// 桌面浮窗：与主窗口共享同一条目 ID，勾选后回调主窗口重绘。
-    /// 依赖 Layouts/Palette/Labels，不引用 Planner 或复制领域规则。
+    /// 支持防 Aero Snap 自动最大化、拖到桌面顶端自动收起与鼠标移入自动展开。
     /// </summary>
     public sealed class DeskList : Window
     {
+        const double DockSnapThreshold = 12;
+        const double DockUndockThreshold = 18;
+        const double CollapsedHeight = 22;
+
         public readonly Grid Page = Layouts.Load("Desk.xaml");
 
         readonly Agenda agenda;
         readonly Action changed;
         readonly IDisplayPreferenceStore displayStore;
+        readonly WindowSnapGuard snapGuard;
+        readonly DispatcherTimer collapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
         bool initializing = true;
         bool deskTimeDismissed;
         string deskLastMatchedPhrase = "";
+        bool autoHideAtTop = true;
+        bool isDockedTop;
+        bool isCollapsed;
+        double expandedHeight = 460;
+
+        public bool IsDockedTop { get { return isDockedTop; } }
+        public bool IsCollapsed { get { return isCollapsed; } }
 
         T Find<T>(string name) where T : FrameworkElement { return (T)Page.FindName(name); }
 
@@ -30,28 +44,54 @@ namespace Shixu
             this.agenda = agenda;
             this.changed = changed;
             this.displayStore = displayStore ?? new InMemoryDisplayPreferenceStore();
+            this.snapGuard = new WindowSnapGuard(this);
             Title = "时序 · 桌面清单";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.CanResizeWithGrip;
-            MinWidth = 300; MinHeight = 215;
+            MinWidth = 300; MinHeight = CollapsedHeight;
             ShowActivated = false;
             Content = Page;
 
             var pref = this.displayStore.Load();
+            autoHideAtTop = pref.DeskAutoHideAtTop;
+            expandedHeight = Math.Max(260, pref.DeskHeight);
             ApplyGeometry(pref);
             Topmost = pref.DeskPin;
             Find<CheckBox>("Pin").IsChecked = pref.DeskPin;
             Find<Slider>("Transparency").Value = pref.DeskTransparency;
 
-            Find<Button>("CloseDesk").Click += delegate { Close(); };
-            Find<Border>("Grip").MouseLeftButtonDown += delegate
+            collapseTimer.Tick += delegate
             {
-                if (Mouse.LeftButton == MouseButtonState.Pressed)
+                collapseTimer.Stop();
+                if (isDockedTop && autoHideAtTop && !IsMouseOver && !Find<TextBox>("DeskQuickInput").IsKeyboardFocusWithin)
+                    CollapseDocked();
+            };
+
+            Find<Button>("CloseDesk").Click += delegate { Close(); };
+            WindowSnapGuard.EnableSmoothDrag(
+                this,
+                Find<Border>("Grip"),
+                delegate
                 {
-                    DragMove();
+                    collapseTimer.Stop();
+                    if (isCollapsed) ExpandDocked();
+                },
+                delegate
+                {
+                    if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+                    CheckTopDock();
                     PersistDeskState(true);
+                });
+            Find<Border>("DockedStrip").MouseEnter += delegate { collapseTimer.Stop(); ExpandDocked(); };
+            MouseEnter += delegate { collapseTimer.Stop(); if (isCollapsed) ExpandDocked(); };
+            MouseLeave += delegate
+            {
+                if (isDockedTop && autoHideAtTop && !isCollapsed)
+                {
+                    collapseTimer.Stop();
+                    collapseTimer.Start();
                 }
             };
             Find<CheckBox>("Pin").Click += delegate
@@ -66,10 +106,21 @@ namespace Shixu
                 SetBackground();
                 if (!initializing) PersistDeskState(false);
             };
-            Closed += delegate { PersistDeskState(IsLoaded); };
+            SizeChanged += delegate
+            {
+                if (!initializing && !isCollapsed && ActualHeight >= 215)
+                    expandedHeight = ActualHeight;
+            };
+            Closed += delegate
+            {
+                collapseTimer.Stop();
+                snapGuard.Dispose();
+                PersistDeskState(IsLoaded);
+            };
             WireDeskQuickCapture();
             SetBackground();
             initializing = false;
+            CheckTopDock();
             Refresh();
         }
 
@@ -79,7 +130,14 @@ namespace Shixu
             initializing = true;
             try
             {
-                if (!pref.DeskHasPosition) ApplyGeometry(pref);
+                autoHideAtTop = pref.DeskAutoHideAtTop;
+                if (!autoHideAtTop && isCollapsed) ExpandDocked();
+                if (!pref.DeskHasPosition)
+                {
+                    isDockedTop = false;
+                    if (isCollapsed) ExpandDocked();
+                    ApplyGeometry(pref);
+                }
                 Find<Slider>("Transparency").Value = pref.DeskTransparency;
                 SetBackground();
             }
@@ -87,11 +145,50 @@ namespace Shixu
             Refresh();
         }
 
+        public void CheckTopDock()
+        {
+            var area = SystemParameters.WorkArea;
+            if (Top <= area.Top + DockSnapThreshold)
+            {
+                Top = area.Top;
+                isDockedTop = autoHideAtTop;
+            }
+            else if (Top > area.Top + DockUndockThreshold)
+            {
+                isDockedTop = false;
+                if (isCollapsed) ExpandDocked();
+            }
+        }
+
+        public void CollapseDocked()
+        {
+            if (!isDockedTop || !autoHideAtTop || isCollapsed) return;
+            if (Height >= 215) expandedHeight = Height;
+            isCollapsed = true;
+            Find<Border>("Surface").Visibility = Visibility.Collapsed;
+            Find<Border>("DockedStrip").Visibility = Visibility.Visible;
+            ResizeMode = ResizeMode.NoResize;
+            Height = CollapsedHeight;
+            Top = SystemParameters.WorkArea.Top;
+        }
+
+        public void ExpandDocked()
+        {
+            if (!isCollapsed) return;
+            isCollapsed = false;
+            Find<Border>("DockedStrip").Visibility = Visibility.Collapsed;
+            Find<Border>("Surface").Visibility = Visibility.Visible;
+            ResizeMode = ResizeMode.CanResizeWithGrip;
+            Height = Math.Max(260, expandedHeight);
+            if (isDockedTop) Top = SystemParameters.WorkArea.Top;
+        }
+
         void ApplyGeometry(DisplayPreference pref)
         {
             var area = SystemParameters.WorkArea;
             Width = Math.Min(Math.Max(pref.DeskWidth, 300), Math.Max(300, area.Width));
-            Height = Math.Min(Math.Max(pref.DeskHeight, 215), Math.Max(215, area.Height));
+            expandedHeight = Math.Min(Math.Max(pref.DeskHeight, 260), Math.Max(260, area.Height - 48));
+            Height = expandedHeight;
             if (pref.DeskHasPosition)
             {
                 Left = Math.Max(area.Left, Math.Min(pref.DeskLeft, area.Right - Width));
@@ -100,7 +197,7 @@ namespace Shixu
             else
             {
                 Left = Math.Max(area.Left, area.Right - Width - 24);
-                Top = area.Top + 24;
+                Top = area.Top + 28;
             }
         }
 
@@ -118,7 +215,7 @@ namespace Shixu
                     current.DeskLeft = Left;
                     current.DeskTop = Top;
                     current.DeskWidth = ActualWidth >= 300 ? ActualWidth : Width;
-                    current.DeskHeight = ActualHeight >= 215 ? ActualHeight : Height;
+                    current.DeskHeight = isCollapsed ? expandedHeight : (ActualHeight >= 215 ? ActualHeight : expandedHeight);
                 }
                 displayStore.Save(current);
             }
@@ -202,6 +299,7 @@ namespace Shixu
         {
             double opacity = 1 - Find<Slider>("Transparency").Value / 100;
             Find<Border>("Surface").Background = new SolidColorBrush(Palette.DeskSurface) { Opacity = opacity };
+            Find<Border>("DockedStrip").Background = new SolidColorBrush(Palette.DeskSurface) { Opacity = Math.Min(0.94, opacity + 0.12) };
         }
 
         public void Refresh()

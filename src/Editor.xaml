@@ -1,90 +1,94 @@
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F3F6FA" TextElement.FontFamily="Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#18293A" TextElement.FontSize="14">
- <StackPanel Margin="26,22">
-  <TextBlock Name="FormHeading" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,16"/>
-  <Label Target="{Binding ElementName=TitleInput}" Content="日程名称" Padding="0,0,0,5"/>
-  <TextBox Name="TitleInput" MaxLength="180" Padding="7" BorderBrush="#91A9BA"/>
-  <Label Target="{Binding ElementName=CategoryInput}" Content="分类" Padding="0,10,0,5"/>
-  <ComboBox Name="CategoryInput" IsEditable="True" Height="32" VerticalContentAlignment="Center" AutomationProperties.Name="分类">
-   <ComboBoxItem Content="默认"/>
-   <ComboBoxItem Content="工作"/>
-   <ComboBoxItem Content="个人"/>
-   <ComboBoxItem Content="学习"/>
-  </ComboBox>
-  <CheckBox Name="ScheduleInput" Margin="0,13,0,0" Content="安排日期和时间"/>
-  <Grid Name="ScheduleFields" Margin="0,9,0,0">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-   <StackPanel Margin="0,0,12,0"><Label Content="日期" Target="{Binding ElementName=DateInput}" Padding="0,0,0,5"/>
-    <DatePicker Name="DateInput" IsTodayHighlighted="True" Height="32"/></StackPanel>
-   <StackPanel Grid.Column="1"><Label Content="时间（24 小时）" Target="{Binding ElementName=TimeInput}" Padding="0,0,0,5"/>
-    <TextBox Name="TimeInput" MaxLength="5" Padding="6,4" Height="32" BorderBrush="#91A9BA"/></StackPanel>
-  </Grid>
-  <Grid Name="RepeatFields" Margin="0,12,0,0">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
-   <StackPanel Margin="0,0,10,0">
-    <Label Content="重复周期" Target="{Binding ElementName=RepeatInput}" Padding="0,0,0,5"/>
-    <ComboBox Name="RepeatInput" Height="32" SelectedIndex="0" VerticalContentAlignment="Center">
-     <ComboBoxItem Content="不重复"/>
-     <ComboBoxItem Content="每天"/>
-     <ComboBoxItem Content="工作日"/>
-     <ComboBoxItem Content="每周"/>
-     <ComboBoxItem Content="每月"/>
-     <ComboBoxItem Content="每年"/>
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F8F9FB" TextElement.FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#1D1D1F" TextElement.FontSize="13.5">
+ <StackPanel Margin="24,20">
+  <TextBlock Name="FormHeading" FontSize="22" FontWeight="SemiBold" Foreground="#1D1D1F" Margin="0,0,0,14"/>
+  <Border Background="White" CornerRadius="12" BorderBrush="#E5E7EB" BorderThickness="1" Padding="16,14">
+   <StackPanel>
+    <Label Target="{Binding ElementName=TitleInput}" Content="日程名称" Padding="0,0,0,5" Foreground="#6E6E73" FontSize="12"/>
+    <TextBox Name="TitleInput" MaxLength="180" Padding="8,6" BorderBrush="#D2D7E0"/>
+    <Label Target="{Binding ElementName=CategoryInput}" Content="分类" Padding="0,10,0,5" Foreground="#6E6E73" FontSize="12"/>
+    <ComboBox Name="CategoryInput" IsEditable="True" Height="32" VerticalContentAlignment="Center" AutomationProperties.Name="分类">
+     <ComboBoxItem Content="默认"/>
+     <ComboBoxItem Content="工作"/>
+     <ComboBoxItem Content="个人"/>
+     <ComboBoxItem Content="学习"/>
     </ComboBox>
+    <CheckBox Name="ScheduleInput" Margin="0,12,0,0" Content="安排日期和时间"/>
+    <Grid Name="ScheduleFields" Margin="0,8,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+     <StackPanel Margin="0,0,12,0"><Label Content="日期" Target="{Binding ElementName=DateInput}" Padding="0,0,0,4" Foreground="#6E6E73" FontSize="12"/>
+      <DatePicker Name="DateInput" IsTodayHighlighted="True" Height="32"/></StackPanel>
+     <StackPanel Grid.Column="1"><Label Content="时间（24 小时）" Target="{Binding ElementName=TimeInput}" Padding="0,0,0,4" Foreground="#6E6E73" FontSize="12"/>
+      <TextBox Name="TimeInput" MaxLength="5" Padding="6,4" Height="32" BorderBrush="#D2D7E0"/></StackPanel>
+    </Grid>
+    <Grid Name="RepeatFields" Margin="0,10,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+     <StackPanel Margin="0,0,10,0">
+      <Label Content="重复周期" Target="{Binding ElementName=RepeatInput}" Padding="0,0,0,4" Foreground="#6E6E73" FontSize="12"/>
+      <ComboBox Name="RepeatInput" Height="32" SelectedIndex="0" VerticalContentAlignment="Center">
+       <ComboBoxItem Content="不重复"/>
+       <ComboBoxItem Content="每天"/>
+       <ComboBoxItem Content="工作日"/>
+       <ComboBoxItem Content="每周"/>
+       <ComboBoxItem Content="每月"/>
+       <ComboBoxItem Content="每年"/>
+      </ComboBox>
+     </StackPanel>
+     <StackPanel Grid.Column="1" Margin="0,0,10,0">
+      <Label Content="历法" Target="{Binding ElementName=CalendarInput}" Padding="0,0,0,4" Foreground="#6E6E73" FontSize="12"/>
+      <ComboBox Name="CalendarInput" Height="32" SelectedIndex="0" VerticalContentAlignment="Center">
+       <ComboBoxItem Content="公历"/>
+       <ComboBoxItem Content="农历"/>
+      </ComboBox>
+     </StackPanel>
+     <StackPanel Grid.Column="2">
+      <Label Content="间隔" Target="{Binding ElementName=IntervalInput}" Padding="0,0,0,4" Foreground="#6E6E73" FontSize="12"/>
+      <TextBox Name="IntervalInput" MaxLength="3" Padding="6,4" Height="32" Text="1" BorderBrush="#D2D7E0"/>
+     </StackPanel>
+    </Grid>
+    <Grid Name="TeamFields" Margin="0,10,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+     <StackPanel Margin="0,0,10,0">
+      <Label Content="指派模式" Target="{Binding ElementName=TeamModeInput}" Padding="0,0,0,4" Foreground="#6E6E73" FontSize="12"/>
+      <ComboBox Name="TeamModeInput" Height="32" SelectedIndex="0" VerticalContentAlignment="Center">
+       <ComboBoxItem Content="个人事项"/>
+       <ComboBoxItem Content="团队·任一完成"/>
+       <ComboBoxItem Content="团队·全员完成"/>
+      </ComboBox>
+     </StackPanel>
+     <StackPanel Grid.Column="1">
+      <Label Content="指派成员（顿号/逗号分隔）" Target="{Binding ElementName=TeamMembersInput}" Padding="0,0,0,4" Foreground="#6E6E73" FontSize="12"/>
+      <TextBox Name="TeamMembersInput" Padding="6,4" Height="32" BorderBrush="#D2D7E0" AutomationProperties.Name="指派成员"/>
+     </StackPanel>
+    </Grid>
+    <CheckBox Name="OccurrenceOnlyInput" Margin="0,10,0,0" Content="仅修改本次时间（后续周期保持原排期）" Visibility="Collapsed" VerticalContentAlignment="Center"/>
+    <Grid Margin="0,12,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+     <CheckBox Name="RemindInput" Content="到点提醒" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,16,0"/>
+     <CheckBox Name="ImportantInput" Grid.Column="1" Content="重要事项" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,14,0"/>
+     <DockPanel Grid.Column="2" LastChildFill="True">
+      <TextBlock Text="色标" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#6E6E73" FontSize="12"/>
+      <ComboBox Name="ColorTagInput" Height="30" SelectedIndex="0" VerticalContentAlignment="Center" AutomationProperties.Name="条目标记颜色">
+       <ComboBoxItem Content="无色标" Tag=""/>
+       <ComboBoxItem Content="珊瑚红" Tag="coral"/>
+       <ComboBoxItem Content="琥珀橙" Tag="amber"/>
+       <ComboBoxItem Content="翡翠绿" Tag="emerald"/>
+       <ComboBoxItem Content="晴空青" Tag="teal"/>
+       <ComboBoxItem Content="深海蓝" Tag="indigo"/>
+       <ComboBoxItem Content="丁香紫" Tag="violet"/>
+      </ComboBox>
+     </DockPanel>
+    </Grid>
    </StackPanel>
-   <StackPanel Grid.Column="1" Margin="0,0,10,0">
-    <Label Content="历法" Target="{Binding ElementName=CalendarInput}" Padding="0,0,0,5"/>
-    <ComboBox Name="CalendarInput" Height="32" SelectedIndex="0" VerticalContentAlignment="Center">
-     <ComboBoxItem Content="公历"/>
-     <ComboBoxItem Content="农历"/>
-    </ComboBox>
-   </StackPanel>
-   <StackPanel Grid.Column="2">
-    <Label Content="间隔" Target="{Binding ElementName=IntervalInput}" Padding="0,0,0,5"/>
-    <TextBox Name="IntervalInput" MaxLength="3" Padding="6,4" Height="32" Text="1" BorderBrush="#91A9BA"/>
-   </StackPanel>
-  </Grid>
-  <Grid Name="TeamFields" Margin="0,12,0,0">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-   <StackPanel Margin="0,0,10,0">
-    <Label Content="指派模式" Target="{Binding ElementName=TeamModeInput}" Padding="0,0,0,5"/>
-    <ComboBox Name="TeamModeInput" Height="32" SelectedIndex="0" VerticalContentAlignment="Center">
-     <ComboBoxItem Content="个人事项"/>
-     <ComboBoxItem Content="团队·任一完成"/>
-     <ComboBoxItem Content="团队·全员完成"/>
-    </ComboBox>
-   </StackPanel>
-   <StackPanel Grid.Column="1">
-    <Label Content="指派成员（顿号/逗号分隔）" Target="{Binding ElementName=TeamMembersInput}" Padding="0,0,0,5"/>
-    <TextBox Name="TeamMembersInput" Padding="6,4" Height="32" BorderBrush="#91A9BA" AutomationProperties.Name="指派成员"/>
-   </StackPanel>
-  </Grid>
-  <CheckBox Name="OccurrenceOnlyInput" Margin="0,12,0,0" Content="仅修改本次时间（后续周期保持原排期）" Visibility="Collapsed" VerticalContentAlignment="Center"/>
-  <Grid Margin="0,12,0,0">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-   <CheckBox Name="RemindInput" Content="到点提醒" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,18,0"/>
-   <CheckBox Name="ImportantInput" Grid.Column="1" Content="重要事项" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,16,0"/>
-   <DockPanel Grid.Column="2" LastChildFill="True">
-    <TextBlock Text="色标" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#49667D" FontSize="13"/>
-    <ComboBox Name="ColorTagInput" Height="30" SelectedIndex="0" VerticalContentAlignment="Center" AutomationProperties.Name="条目标记颜色">
-     <ComboBoxItem Content="无色标" Tag=""/>
-     <ComboBoxItem Content="珊瑚红" Tag="coral"/>
-     <ComboBoxItem Content="琥珀橙" Tag="amber"/>
-     <ComboBoxItem Content="翡翠绿" Tag="emerald"/>
-     <ComboBoxItem Content="晴空青" Tag="teal"/>
-     <ComboBoxItem Content="深海蓝" Tag="indigo"/>
-     <ComboBoxItem Content="丁香紫" Tag="violet"/>
-    </ComboBox>
-   </DockPanel>
-  </Grid>
-  <TextBlock Name="ErrorText" MinHeight="23" Foreground="#9F3A28" Margin="0,8,0,4" TextWrapping="Wrap"/>
+  </Border>
+  <TextBlock Name="ErrorText" MinHeight="22" Foreground="#D70015" FontSize="12" Margin="2,8,2,4" TextWrapping="Wrap"/>
   <DockPanel>
    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-    <Button Name="DeleteButton" Content="删除" Foreground="#9F3A28" Padding="12,7" Margin="0,0,6,0" Visibility="Collapsed"/>
-    <Button Name="SkipButton" Content="跳过本期" Foreground="#49667D" Padding="10,7" Visibility="Collapsed"/>
+    <Button Name="DeleteButton" Content="删除" Foreground="#D70015" Padding="12,7" Margin="0,0,6,0" Visibility="Collapsed"/>
+    <Button Name="SkipButton" Content="跳过本期" Foreground="#48484A" Padding="10,7" Visibility="Collapsed"/>
    </StackPanel>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
     <Button Content="取消" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
-    <Button Name="SaveButton" Content="保存日程" IsDefault="True" Background="#0B607E" Foreground="White" Padding="16,7"/>
+    <Button Name="SaveButton" Content="保存日程" IsDefault="True" Background="#007AFF" Foreground="White" FontWeight="SemiBold" Padding="16,7"/>
    </StackPanel>
   </DockPanel>
  </StackPanel>

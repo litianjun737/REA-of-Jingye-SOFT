@@ -1,15 +1,17 @@
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F3F6FA" TextElement.FontFamily="Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#18293A" TextElement.FontSize="14">
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F8F9FB" TextElement.FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#1D1D1F" TextElement.FontSize="13.5">
  <Grid Margin="22">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="1*"/><RowDefinition Height="Auto"/><RowDefinition Height="1*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <TextBlock Text="从文本提取待办" FontWeight="SemiBold" FontSize="23"/>
-  <TextBlock Grid.Row="1" Margin="0,9" Text="粘贴会议笔记或清单。自动勾选带待办标记或行动词的行，你可以调整选择。" TextWrapping="Wrap"/>
-  <TextBox Name="SourceText" Grid.Row="2" AcceptsReturn="True" Padding="8" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="原始文本"/>
-  <TextBlock Name="Selection" Grid.Row="3" Margin="0,10,0,5" FontWeight="SemiBold"/>
-  <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto"><StackPanel Name="Choices"/></ScrollViewer>
+  <TextBlock Text="从文本提取待办" FontWeight="SemiBold" FontSize="22" Foreground="#1D1D1F"/>
+  <TextBlock Grid.Row="1" Margin="0,8" Text="粘贴会议笔记或清单。自动勾选带待办标记或行动词的行，你可以调整选择。" Foreground="#6E6E73" FontSize="12.5" TextWrapping="Wrap"/>
+  <TextBox Name="SourceText" Grid.Row="2" AcceptsReturn="True" Padding="10" Background="White" BorderBrush="#D2D7E0" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="原始文本"/>
+  <TextBlock Name="Selection" Grid.Row="3" Margin="0,10,0,5" FontWeight="SemiBold" FontSize="13"/>
+  <Border Grid.Row="4" Background="White" CornerRadius="10" BorderBrush="#E5E7EB" BorderThickness="1" Padding="8">
+   <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Name="Choices"/></ScrollViewer>
+  </Border>
   <DockPanel Grid.Row="5" Margin="0,12,0,0">
-   <Button Name="Import" DockPanel.Dock="Right" Content="加入待办" Background="#0B607E" Foreground="White" Padding="13,6"/>
-   <Button IsCancel="True" DockPanel.Dock="Right" Content="取消" Padding="12,6" Margin="0,0,8,0"/>
-   <TextBlock Name="Validation" VerticalAlignment="Center" Foreground="#854329" TextWrapping="Wrap"/>
+   <Button Name="Import" DockPanel.Dock="Right" Content="加入待办" Background="#007AFF" Foreground="White" FontWeight="SemiBold" Padding="14,7"/>
+   <Button IsCancel="True" DockPanel.Dock="Right" Content="取消" Padding="12,7" Margin="0,0,8,0"/>
+   <TextBlock Name="Validation" VerticalAlignment="Center" Foreground="#D70015" FontSize="12" TextWrapping="Wrap"/>
   </DockPanel>
  </Grid>
 </Grid>

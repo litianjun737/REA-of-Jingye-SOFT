@@ -28,6 +28,7 @@ namespace Shixu
         readonly IReminderPolicyStore policyStore;
         readonly IDisplayPreferenceStore displayStore;
         readonly GlobalHotkeys hotkeys;
+        readonly DesktopEmbed desktopEmbed;
         readonly DispatcherTimer timer = new DispatcherTimer();
         public readonly Grid Page;
         ReminderPolicy policy;
@@ -38,6 +39,10 @@ namespace Shixu
         string searchQuery = "";
         bool updatingFilter;
         DeskList desk;
+        MonthCalendarWidget monthWidget;
+        WeekBarWidget weekWidget;
+        TrayHost tray;
+        bool exitingApp;
         DateTime lastDay = DateTime.Today;
         DateTime? quickManualAt;
         bool quickTimeDismissed;
@@ -61,9 +66,10 @@ namespace Shixu
             this.displayPref = this.displayStore.Load();
             this.agenda.RecordEditsInTimeline = this.displayPref.RecordEditsInTimeline;
             this.hotkeys = new GlobalHotkeys(this, ToggleMainWindow, FocusQuickCapture);
+            this.desktopEmbed = new DesktopEmbed(this);
             Title = "时序 · 本地日程簿";
-            Width = 960; Height = 665; MinWidth = 770; MinHeight = 510;
-            Topmost = displayPref.MainTopmost;
+            Width = 1000; Height = 720; MinWidth = 800; MinHeight = 560;
+            Topmost = !displayPref.EmbedOnDesktop && displayPref.MainTopmost;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Language = XmlLanguage.GetLanguage("zh-CN");
             Page = Layouts.Load("Main.xaml");
@@ -91,16 +97,10 @@ namespace Shixu
                 searchQuery = Find<TextBox>("SearchInput").Text ?? "";
                 Paint(false);
             };
-            Find<Button>("Float").Click += delegate
-            {
-                if (desk == null)
-                {
-                    desk = new DeskList(agenda, delegate { Paint(false); }, displayStore);
-                    desk.Closed += delegate { desk = null; };
-                    desk.Show();
-                }
-                else desk.Activate();
-            };
+            Find<Button>("Float").Click += delegate { OpenDeskWidget(); };
+            Find<Button>("MonthWidget").Click += delegate { OpenMonthWidget(); };
+            Find<Button>("WeekWidget").Click += delegate { OpenWeekWidget(); };
+            Find<Button>("EmbedToggleButton").Click += delegate { ToggleEmbedDesktop(); };
             Find<Button>("Capture").Click += delegate
             {
                 var capture = new CaptureDialog(agenda, selectedCategory) { Owner = this };
@@ -114,20 +114,35 @@ namespace Shixu
             WireQuickCapture();
             WireTimelineControls();
             PreviewKeyDown += OnWindowShortcut;
+            SyncEmbedButton();
 
             timer.Interval = TimeSpan.FromSeconds(1);
             timer.Tick += delegate { CheckDue(false); };
             Loaded += delegate
             {
                 ApplyGlobalHotkeys();
+                desktopEmbed.Apply(displayPref.EmbedOnDesktop, displayPref.LockMainWindow);
+                EnsureTrayHost();
                 CheckDue(true);
                 timer.Start();
+            };
+            Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e)
+            {
+                if (tray != null && !exitingApp && displayPref.MinimizeToTrayOnClose)
+                {
+                    e.Cancel = true;
+                    Hide();
+                }
             };
             Closed += delegate
             {
                 timer.Stop();
                 hotkeys.Dispose();
+                desktopEmbed.Dispose();
+                if (tray != null) { tray.Dispose(); tray = null; }
                 if (desk != null) desk.Close();
+                if (monthWidget != null) monthWidget.Close();
+                if (weekWidget != null) weekWidget.Close();
             };
             Paint();
         }
@@ -194,15 +209,15 @@ namespace Shixu
             Find<StackPanel>("WeekPanel").Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
             Find<Border>("QuickBar").Visibility = (view == "done" || timelineMode) ? Visibility.Collapsed : Visibility.Visible;
             Find<Border>("TimelineFilterBar").Visibility = timelineMode ? Visibility.Visible : Visibility.Collapsed;
-            Find<Button>("DayView").Background = daily ? Palette.NavActive : Palette.Clear;
-            Find<Button>("PendingView").Background = view == "pending" ? Palette.NavActive : Palette.Clear;
-            Find<Button>("DoneView").Background = view == "done" ? Palette.NavActive : Palette.Clear;
-            Find<Button>("TimelineView").Background = timelineMode ? Palette.NavActive : Palette.Clear;
+            StyleNavButton("DayView", daily);
+            StyleNavButton("PendingView", view == "pending");
+            StyleNavButton("DoneView", view == "done");
+            StyleNavButton("TimelineView", timelineMode);
 
             if (timelineMode)
             {
                 PaintTimeline();
-                if (syncDesk && desk != null) desk.Refresh();
+                if (syncDesk) RefreshWidgets();
                 return;
             }
 
@@ -244,7 +259,7 @@ namespace Shixu
                 ? "当前筛选条件下没有日程"
                 : daily ? "这一天还没有安排" : view == "done" ? "还没有完成记录" : "没有待办日程";
             Find<Button>("EmptyAdd").Visibility = view == "done" ? Visibility.Collapsed : Visibility.Visible;
-            if (syncDesk && desk != null) desk.Refresh();
+            if (syncDesk) RefreshWidgets();
         }
 
         void PaintWeek(List<Entry> all, List<CompletionRecord> allCompletions)
@@ -317,8 +332,8 @@ namespace Shixu
             Grid.SetColumn(check, 1);
             grid.Children.Add(check);
 
-            var stamp = Text(e.Unscheduled ? "未排期" : e.At.ToString(daily ? "HH:mm" : "MM/dd HH:mm"), daily ? 18 : 14, Palette.Stamp);
-            stamp.FontFamily = new FontFamily("Consolas, Microsoft YaHei UI");
+            var stamp = Text(e.Unscheduled ? "未排期" : e.At.ToString(daily ? "HH:mm" : "MM/dd HH:mm"), daily ? 15 : 13, Palette.Stamp);
+            stamp.FontFamily = new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI");
             Grid.SetColumn(stamp, 2);
             grid.Children.Add(stamp);
 
@@ -491,10 +506,127 @@ namespace Shixu
         public void ApplyDisplayPreference(DisplayPreference next)
         {
             displayPref = (next ?? DisplayPreference.CreateDefault()).Normalize();
-            Topmost = displayPref.MainTopmost;
+            agenda.RecordEditsInTimeline = displayPref.RecordEditsInTimeline;
+            Topmost = !displayPref.EmbedOnDesktop && displayPref.MainTopmost;
+            desktopEmbed.Apply(displayPref.EmbedOnDesktop, displayPref.LockMainWindow);
+            if (tray != null) tray.SyncEmbedChecked(displayPref.EmbedOnDesktop);
+            SyncEmbedButton();
             ApplyGlobalHotkeys();
             Paint(false);
             if (desk != null) desk.ApplyPreference(displayPref);
+            if (monthWidget != null) monthWidget.Refresh();
+            if (weekWidget != null) weekWidget.Refresh();
+        }
+
+        void StyleNavButton(string buttonName, bool active)
+        {
+            var btn = Find<Button>(buttonName);
+            btn.Background = active ? Palette.NavActive : Palette.Clear;
+            btn.Foreground = active ? Palette.NavActiveText : Palette.NavText;
+            btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+
+        void RefreshWidgets()
+        {
+            if (desk != null) desk.Refresh();
+            if (monthWidget != null) monthWidget.Refresh();
+            if (weekWidget != null) weekWidget.Refresh();
+        }
+
+        void OpenDeskWidget()
+        {
+            if (desk == null)
+            {
+                desk = new DeskList(agenda, delegate { Paint(false); }, displayStore);
+                desk.Closed += delegate { desk = null; };
+                desk.Show();
+            }
+            else desk.Activate();
+        }
+
+        void OpenMonthWidget()
+        {
+            if (monthWidget == null)
+            {
+                monthWidget = new MonthCalendarWidget(agenda, displayStore, SelectDayFromWidget, day);
+                monthWidget.Closed += delegate { monthWidget = null; };
+                monthWidget.Show();
+            }
+            else monthWidget.Activate();
+        }
+
+        void OpenWeekWidget()
+        {
+            if (weekWidget == null)
+            {
+                weekWidget = new WeekBarWidget(agenda, displayStore, SelectDayFromWidget, day);
+                weekWidget.Closed += delegate { weekWidget = null; };
+                weekWidget.Show();
+            }
+            else weekWidget.Activate();
+        }
+
+        void SelectDayFromWidget(DateTime selected)
+        {
+            if (!IsVisible) Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Pick("day", selected);
+            if (!displayPref.EmbedOnDesktop) Activate();
+        }
+
+        public bool ToggleEmbedDesktop()
+        {
+            var next = displayStore.Load();
+            next.EmbedOnDesktop = !displayPref.EmbedOnDesktop;
+            if (next.EmbedOnDesktop) next.MainTopmost = false;
+            next = next.Normalize();
+            displayStore.Save(next);
+            ApplyDisplayPreference(next);
+            Warn(next.EmbedOnDesktop
+                ? "已开启「主面板嵌入桌面」（常驻桌面底层，免疫 Win+D 最小化；可在左下角或托盘右键随时取消）"
+                : "已退出桌面嵌入模式，恢复为普通窗口");
+            return next.EmbedOnDesktop;
+        }
+
+        void SyncEmbedButton()
+        {
+            var btn = Find<Button>("EmbedToggleButton");
+            if (displayPref.EmbedOnDesktop)
+            {
+                btn.Content = "📌  嵌入桌面模式：开";
+                btn.Background = Palette.NavActive;
+                btn.Foreground = Palette.NavActiveText;
+                btn.FontWeight = FontWeights.SemiBold;
+            }
+            else
+            {
+                btn.Content = "📌  嵌入桌面模式：关";
+                btn.Background = Palette.Of("#E8ECF1");
+                btn.Foreground = Palette.Of("#48484A");
+                btn.FontWeight = FontWeights.Normal;
+            }
+        }
+
+        void EnsureTrayHost()
+        {
+            if (tray != null) return;
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            tray = new TrayHost(
+                ToggleMainWindow,
+                FocusQuickCapture,
+                OpenDeskWidget,
+                OpenMonthWidget,
+                OpenWeekWidget,
+                ToggleEmbedDesktop,
+                ExitApplication,
+                displayPref.EmbedOnDesktop);
+        }
+
+        void ExitApplication()
+        {
+            exitingApp = true;
+            Close();
         }
 
         void ApplyGlobalHotkeys()

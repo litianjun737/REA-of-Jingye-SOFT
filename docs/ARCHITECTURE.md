@@ -15,6 +15,8 @@
 | 提醒延时（Snooze）与投递策略 | ✅ 录屏实测 4 类预设 + 启动补发 / 60s 自动关闭 / 节假日免打扰 | 拟议扩展 | ✅ `Agenda.Snooze` + `ReminderPolicy` + `HolidayCalendar` + 可交互 `Toast` |
 | 显示偏好与双层快捷键 | ✅ 录屏实测完成划线/隐藏、一周起始日、置顶、全局热键与软件内快捷键 | 正交表现域 | ✅ `DisplayPreference` + `XmlDisplayPreferenceStore` + `GlobalHotkeys` + 浮窗位置/透明度持久化 |
 | 统一本地事件时间轴与审计保护 | ✅ 录屏实证 `F6`/`F7` 同源 + 修改记录隐私开关 + 清理日志 | 独立审计流 | ✅ `TimelineEvent` + `QueryTimeline` 4维筛选 + `ClearTimeline` 严格保护 `CompletionRecord` |
+| 主面板嵌入桌面、系统托盘与双形态透明日历挂件 | ✅ 录屏实测主面板嵌入桌面、透明月历与周视图 | 共享只读投影 | ✅ `DesktopEmbed` + `TrayHost` + `MonthCalendarWidget` + `WeekBarWidget` |
+| Apple macOS HIG 视觉体系 | 参照 Apple HIG 与 macOS Reminders/Calendar 语义色板与字阶 | 无关数据域 | ✅ 浅色通透侧边栏 `#F2F4F7` + System Blue `#007AFF` + 深色磨砂挂件 `#1C1E24` |
 | 主窗口与桌面浮窗共享条目 ID | 录屏可见「云游」入口及提醒中心快捷勾选；写入联动待实测 | ✅ `desk_pins` 引用同一 `entry_id` | ✅ `Planner` 与 `DeskList` 共享 `Agenda` |
 | 个人周期事项（公历 + 农历 + 历史 + 撤回 + 跳过本期） | 录屏印证 `F6` 完成与 `F7` 时间轴同源（修改记录受隐私开关控制）；细节待实测 | ✅ 共享 `tests/spec-vectors.json` | ✅ `Recurrence.cs` + `CompletionRecord` + `SkipOccurrence` |
 | 单次实例改期覆写（仅改本次） | 待受控实测 | ✅ `occurrences` 覆写记录 | ✅ `Entry.BaseAt` + `RescheduleOccurrence` |
@@ -118,7 +120,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · EditorDialog · DeskList · ReminderSettingsDialog<br/>DisplaySettingsDialog · GlobalHotkeys · CaptureDialog · Toast · Labels · Layouts · Palette"]
+    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · EditorDialog · DeskList · MonthCalendarWidget · WeekBarWidget<br/>DesktopEmbed · TrayHost · GlobalHotkeys · ReminderSettingsDialog<br/>DisplaySettingsDialog · CaptureDialog · Toast · Labels · Layouts · Palette"]
     APP --> STOR["src/Storage/<br/>XmlAgendaStore · XmlPolicyStore · XmlDisplayPreferenceStore"]
     PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment · CompletionRecord<br/>TimelineEvent · HolidayCalendar · ReminderPolicy · DisplayPreference<br/>AgendaValidator · IAgendaStore · Agenda · AgendaTransfer"]
     PRES --> CAP["src/Capture/<br/>TodoExtractor · NaturalTimeParser"]

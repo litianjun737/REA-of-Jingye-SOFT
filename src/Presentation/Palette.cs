@@ -2,36 +2,51 @@ using System.Windows.Media;
 
 namespace Shixu
 {
-    /// <summary>代码绘制的界面色板，与 XAML 视觉规范对齐，避免十六进制颜色散落在各窗口。</summary>
+    /// <summary>
+    /// 全局语义色板（遵循 Apple macOS Human Interface Guidelines 语义色彩体系）：
+    /// 主窗口采用通透浅灰白与 System Blue (#007AFF)，桌面悬浮挂件与提醒卡统一采用深色磨砂基色 (#1C1E24)。
+    /// </summary>
     public static class Palette
     {
-        public static readonly Brush Ink = Of("#172D40");
-        public static readonly Brush Muted = Of("#526D80");
-        public static readonly Brush Done = Of("#54697B");
-        public static readonly Brush Stamp = Of("#375971");
-        public static readonly Brush Divider = Of("#DFE7EE");
-        public static readonly Brush Accent = Of("#0B607E");
-        public static readonly Brush NavActive = Of("#29485E");
-        public static readonly Brush Weekday = Of("#50677B");
-        public static readonly Brush WeekdayActive = Of("#DAF5FB");
-        public static readonly Brush DayNumber = Of("#263B50");
-        public static readonly Brush DayCell = Of("#E8EFF4");
-        public static readonly Brush DayDot = Of("#3089A2");
-        public static readonly Brush DayDotActive = Of("#79E5F0");
-        public static readonly Brush ToastSurface = Of("#15384D");
-        public static readonly Brush ToastText = Of("#F2FAFF");
-        public static readonly Color DeskSurface = Color.FromRgb(23, 38, 54);
-        public static readonly Brush DeskText = Of("#D3E8F5");
-        public static readonly Brush MemberDoneBg = Of("#D8F1F5");
-        public static readonly Brush MemberDoneFg = Of("#0B607E");
-        public static readonly Brush MemberTodoBg = Of("#EEF3F7");
-        public static readonly Brush MemberTodoFg = Of("#3E5669");
-        public static readonly Brush ImportantFg = Of("#C85A17");
-        public static readonly Brush ImportantBg = Of("#FFF1DF");
-        public static readonly Brush CapsuleBg = Of("#DFF3F8");
-        public static readonly Brush CapsuleFg = Of("#0B607E");
-        public static readonly Brush DeskCapsuleBg = Of("#264A61");
-        public static readonly Brush DeskCapsuleFg = Of("#9CECF5");
+        // Apple macOS Light Semantic Ink & Surfaces
+        public static readonly Brush Ink = Of("#1D1D1F");
+        public static readonly Brush Muted = Of("#6E6E73");
+        public static readonly Brush Done = Of("#8E8E93");
+        public static readonly Brush Stamp = Of("#3A3A3C");
+        public static readonly Brush Divider = Of("#E5E7EB");
+        public static readonly Brush Accent = Of("#007AFF");
+        public static readonly Brush AccentSoft = Of("#E8F2FF");
+        public static readonly Brush NavActive = Of("#E2EEFF");
+        public static readonly Brush NavActiveText = Of("#0066D6");
+        public static readonly Brush NavText = Of("#3A3A3C");
+        public static readonly Brush Weekday = Of("#6E6E73");
+        public static readonly Brush WeekdayActive = Of("#DCEEFF");
+        public static readonly Brush DayNumber = Of("#1D1D1F");
+        public static readonly Brush DayCell = Of("#F1F3F6");
+        public static readonly Brush DayDot = Of("#007AFF");
+        public static readonly Brush DayDotActive = Of("#64D2FF");
+
+        // Apple macOS Dark Material (Widgets & Toast)
+        public static readonly Brush ToastSurface = Of("#1C1E24");
+        public static readonly Brush ToastText = Of("#F5F5F7");
+        public static readonly Color DeskSurface = Color.FromRgb(28, 30, 36);
+        public static readonly Brush DeskText = Of("#AEAEB2");
+        public static readonly Brush WidgetCardBg = Of("#262A33");
+        public static readonly Brush WidgetBorder = Of("#383D4A");
+        public static readonly Brush WidgetAccent = Of("#0A84FF");
+        public static readonly Brush WidgetHoliday = Of("#FF6961");
+
+        // Semantic Badges & Pills
+        public static readonly Brush MemberDoneBg = Of("#E8F2FF");
+        public static readonly Brush MemberDoneFg = Of("#0066D6");
+        public static readonly Brush MemberTodoBg = Of("#F2F3F5");
+        public static readonly Brush MemberTodoFg = Of("#48484A");
+        public static readonly Brush ImportantFg = Of("#C96A00");
+        public static readonly Brush ImportantBg = Of("#FFF3E0");
+        public static readonly Brush CapsuleBg = Of("#E8F2FF");
+        public static readonly Brush CapsuleFg = Of("#0066D6");
+        public static readonly Brush DeskCapsuleBg = Of("#263A52");
+        public static readonly Brush DeskCapsuleFg = Of("#64D2FF");
         public static readonly Brush Clear = Brushes.Transparent;
 
         public static readonly string[] ColorTagKeys = new[] { "", "coral", "amber", "emerald", "teal", "indigo", "violet" };
@@ -54,12 +69,12 @@ namespace Shixu
         {
             switch ((tag ?? "").Trim().ToLowerInvariant())
             {
-                case "coral": return Of("#D95B5B");
-                case "amber": return Of("#D98A2B");
-                case "emerald": return Of("#2E9B6B");
-                case "teal": return Of("#1B8EA6");
-                case "indigo": return Of("#3D6AC2");
-                case "violet": return Of("#8259C4");
+                case "coral": return Of("#FF3B30");
+                case "amber": return Of("#FF9500");
+                case "emerald": return Of("#34C759");
+                case "teal": return Of("#30B0C7");
+                case "indigo": return Of("#5856D6");
+                case "violet": return Of("#AF52DE");
                 default: return Clear;
             }
         }
@@ -68,12 +83,12 @@ namespace Shixu
         {
             switch ((tag ?? "").Trim().ToLowerInvariant())
             {
-                case "coral": return Of("#FFF5F5");
-                case "amber": return Of("#FFF9EF");
-                case "emerald": return Of("#F1FBF6");
-                case "teal": return Of("#F0FAFC");
-                case "indigo": return Of("#F3F7FF");
-                case "violet": return Of("#F8F4FF");
+                case "coral": return Of("#FFF2F1");
+                case "amber": return Of("#FFF7EB");
+                case "emerald": return Of("#EEFAF1");
+                case "teal": return Of("#EEF9FB");
+                case "indigo": return Of("#F1F1FC");
+                case "violet": return Of("#F8F1FC");
                 default: return Clear;
             }
         }
@@ -82,11 +97,11 @@ namespace Shixu
         {
             switch (op)
             {
-                case TimelineOperation.Create: return Of("#E7F7F0");
-                case TimelineOperation.Complete: return Of("#DFF3F8");
-                case TimelineOperation.Edit: return Of("#FFF3E2");
-                case TimelineOperation.Delete: return Of("#FDECEC");
-                default: return Of("#EDF2F7");
+                case TimelineOperation.Create: return Of("#EAF8EE");
+                case TimelineOperation.Complete: return Of("#E8F2FF");
+                case TimelineOperation.Edit: return Of("#FFF4E5");
+                case TimelineOperation.Delete: return Of("#FFECEB");
+                default: return Of("#F1F3F6");
             }
         }
 
@@ -94,11 +109,11 @@ namespace Shixu
         {
             switch (op)
             {
-                case TimelineOperation.Create: return Of("#1E7A53");
-                case TimelineOperation.Complete: return Of("#0B607E");
-                case TimelineOperation.Edit: return Of("#B56212");
-                case TimelineOperation.Delete: return Of("#B83B3B");
-                default: return Of("#466175");
+                case TimelineOperation.Create: return Of("#1B8A39");
+                case TimelineOperation.Complete: return Of("#0066D6");
+                case TimelineOperation.Edit: return Of("#C96A00");
+                case TimelineOperation.Delete: return Of("#D70015");
+                default: return Of("#48484A");
             }
         }
 

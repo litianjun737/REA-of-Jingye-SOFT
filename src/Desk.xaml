@@ -1,44 +1,50 @@
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TextElement.FontFamily="Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#F4FAFF">
- <Border Name="Surface" Background="#172636" CornerRadius="8" BorderThickness="1" BorderBrush="#547388" Padding="18,14">
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TextElement.FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#F5F5F7">
+ <Border Name="DockedStrip" Background="#1C1E24" CornerRadius="0,0,10,10" BorderThickness="1,0,1,1" BorderBrush="#445066" Height="20" VerticalAlignment="Top" Cursor="Hand" Visibility="Collapsed" ToolTip="鼠标移入展开桌面清单">
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+   <Border Width="34" Height="3.5" CornerRadius="2" Background="#64D2FF" VerticalAlignment="Center" Margin="0,0,7,0"/>
+   <TextBlock Text="桌面清单" FontSize="10.5" Foreground="#D1D5DB" VerticalAlignment="Center"/>
+  </StackPanel>
+ </Border>
+ <Border Name="Surface" Background="#1C1E24" CornerRadius="14" BorderThickness="1" BorderBrush="#383D4A" Padding="16,14">
   <Grid>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <DockPanel>
-    <Button Foreground="#F4FAFF" Name="CloseDesk" DockPanel.Dock="Right" Content="×" FontSize="18" Background="Transparent" BorderThickness="0" Padding="6,0" ToolTip="关闭桌面清单" AutomationProperties.Name="关闭桌面清单"/>
+    <Button Foreground="#AEAEB2" Name="CloseDesk" DockPanel.Dock="Right" Content="×" FontSize="18" Background="Transparent" BorderThickness="0" Padding="6,0" ToolTip="关闭桌面清单" AutomationProperties.Name="关闭桌面清单"/>
     <Border Name="Grip" Background="Transparent" Cursor="SizeAll" ToolTip="拖动清单">
-     <TextBlock Text="桌面清单" FontSize="21" FontWeight="SemiBold"/>
+     <TextBlock Text="桌面清单" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
     </Border>
    </DockPanel>
    <DockPanel Grid.Row="1" Margin="0,10,0,8" LastChildFill="False">
-    <CheckBox Foreground="#F4FAFF" Name="IncludeDone" DockPanel.Dock="Right" Content="显示已完成" VerticalAlignment="Center"/>
-    <ComboBox Name="Scope" SelectedIndex="0" MinWidth="94" AutomationProperties.Name="清单范围">
+    <CheckBox Foreground="#E5E7EB" Name="IncludeDone" DockPanel.Dock="Right" Content="显示已完成" VerticalAlignment="Center" FontSize="12"/>
+    <ComboBox Name="Scope" SelectedIndex="0" MinWidth="96" AutomationProperties.Name="清单范围">
      <ComboBoxItem Content="全部事项"/><ComboBoxItem Content="今天"/><ComboBoxItem Content="未排期"/>
     </ComboBox>
    </DockPanel>
-   <Border Name="DeskQuickBar" Grid.Row="2" Background="#20354A" BorderBrush="#416178" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,8">
+   <Border Name="DeskQuickBar" Grid.Row="2" Background="#262A33" BorderBrush="#3C4252" BorderThickness="1" CornerRadius="9" Padding="9,5" Margin="0,0,0,8">
     <StackPanel>
      <DockPanel LastChildFill="True">
-      <Button Name="DeskQuickAdd" DockPanel.Dock="Right" Content="＋" Foreground="#9CECF5" Background="Transparent" BorderThickness="0" Padding="6,0" FontSize="16" FontWeight="Bold" Cursor="Hand" ToolTip="添加到清单" AutomationProperties.Name="快速添加到桌面清单"/>
+      <Button Name="DeskQuickAdd" DockPanel.Dock="Right" Content="＋" Foreground="#0A84FF" Background="Transparent" BorderThickness="0" Padding="6,0" FontSize="16" FontWeight="Bold" Cursor="Hand" ToolTip="添加到清单" AutomationProperties.Name="快速添加到桌面清单"/>
       <Grid VerticalAlignment="Center">
-       <TextBox Name="DeskQuickInput" Background="Transparent" Foreground="#F4FAFF" CaretBrush="#9CECF5" BorderThickness="0" FontSize="13" Padding="2,2" VerticalContentAlignment="Center" AutomationProperties.Name="桌面快速录入待办"/>
-       <TextBlock Name="DeskQuickPlaceholder" Text="快速录入待办（如「明天9点 开会」）" Foreground="#89A8BD" FontSize="12" Padding="4,2" IsHitTestVisible="False" VerticalAlignment="Center"/>
+       <TextBox Name="DeskQuickInput" Background="Transparent" Foreground="#F5F5F7" CaretBrush="#64D2FF" BorderThickness="0" FontSize="13" Padding="2,2" VerticalContentAlignment="Center" AutomationProperties.Name="桌面快速录入待办"/>
+       <TextBlock Name="DeskQuickPlaceholder" Text="快速录入待办（如「明天9点 开会」）" Foreground="#8E8E93" FontSize="12" Padding="4,2" IsHitTestVisible="False" VerticalAlignment="Center"/>
       </Grid>
      </DockPanel>
-     <Border Name="DeskQuickCapsule" Background="#264A61" CornerRadius="8" Padding="7,2" Margin="0,5,0,0" HorizontalAlignment="Left" Visibility="Collapsed">
+     <Border Name="DeskQuickCapsule" Background="#263A52" CornerRadius="8" Padding="7,2" Margin="0,5,0,0" HorizontalAlignment="Left" Visibility="Collapsed">
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-       <TextBlock Name="DeskQuickCapsuleText" Foreground="#9CECF5" FontSize="11" VerticalAlignment="Center"/>
-       <Button Name="DeskClearTime" Content="×" Foreground="#9CECF5" Background="Transparent" BorderThickness="0" Padding="5,0,0,0" FontSize="11" Cursor="Hand" ToolTip="取消识别时间" AutomationProperties.Name="取消桌面快录提醒时间"/>
+       <TextBlock Name="DeskQuickCapsuleText" Foreground="#64D2FF" FontSize="11" VerticalAlignment="Center"/>
+       <Button Name="DeskClearTime" Content="×" Foreground="#64D2FF" Background="Transparent" BorderThickness="0" Padding="5,0,0,0" FontSize="11" Cursor="Hand" ToolTip="取消识别时间" AutomationProperties.Name="取消桌面快录提醒时间"/>
       </StackPanel>
      </Border>
     </StackPanel>
    </Border>
    <Grid Grid.Row="3">
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Name="DeskRows"/></ScrollViewer>
-    <TextBlock Name="None" Text="此范围内没有待办" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#D2E7F5"/>
+    <TextBlock Name="None" Text="此范围内没有待办" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#8E8E93" FontSize="13"/>
    </Grid>
    <DockPanel Grid.Row="4" Margin="0,10,0,0">
-    <CheckBox Foreground="#F4FAFF" Name="Pin" Content="置顶" IsChecked="True" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0"/>
-    <TextBlock Text="背景透明度" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
-    <Slider Name="Transparency" Minimum="0" Maximum="55" Value="15" VerticalAlignment="Center" AutomationProperties.Name="背景透明度"/>
+    <CheckBox Name="Pin" Content="置顶" IsChecked="True" Foreground="#E5E7EB" FontSize="12" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0"/>
+    <TextBlock Text="背景透明度" FontSize="11.5" Foreground="#AEAEB2" VerticalAlignment="Center" Margin="0,0,8,0"/>
+    <Slider Name="Transparency" Minimum="0" Maximum="65" Value="18" VerticalAlignment="Center" AutomationProperties.Name="背景透明度"/>
    </DockPanel>
   </Grid>
  </Border>

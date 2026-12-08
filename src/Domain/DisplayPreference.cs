@@ -18,27 +18,39 @@ namespace Shixu
         public CompletedDisplayMode CompletedEffect { get; set; }
         public bool WeekStartsOnSunday { get; set; }
         public bool MainTopmost { get; set; }
+        public bool EmbedOnDesktop { get; set; }
+        public bool LockMainWindow { get; set; }
+        public bool MinimizeToTrayOnClose { get; set; }
         public bool EnableGlobalHotkeys { get; set; }
         public bool RecordEditsInTimeline { get; set; }
         public bool DeskPin { get; set; }
+        public bool DeskAutoHideAtTop { get; set; }
         public double DeskTransparency { get; set; }
         public bool DeskHasPosition { get; set; }
         public double DeskLeft { get; set; }
         public double DeskTop { get; set; }
         public double DeskWidth { get; set; }
         public double DeskHeight { get; set; }
+        public double MonthTransparency { get; set; }
+        public double WeekTransparency { get; set; }
 
         public DisplayPreference()
         {
             CompletedEffect = CompletedDisplayMode.Strikethrough;
             WeekStartsOnSunday = false;
             MainTopmost = false;
+            EmbedOnDesktop = false;
+            LockMainWindow = false;
+            MinimizeToTrayOnClose = true;
             EnableGlobalHotkeys = true;
             DeskPin = true;
-            DeskTransparency = 15;
+            DeskAutoHideAtTop = true;
+            DeskTransparency = 18;
             DeskHasPosition = false;
-            DeskWidth = 350;
-            DeskHeight = 380;
+            DeskWidth = 340;
+            DeskHeight = 460;
+            MonthTransparency = 22;
+            WeekTransparency = 22;
         }
 
         public static DisplayPreference CreateDefault()
@@ -57,11 +69,21 @@ namespace Shixu
             if (!Enum.IsDefined(typeof(CompletedDisplayMode), copy.CompletedEffect))
                 copy.CompletedEffect = CompletedDisplayMode.Strikethrough;
             if (Double.IsNaN(copy.DeskTransparency) || Double.IsInfinity(copy.DeskTransparency))
-                copy.DeskTransparency = 15;
+                copy.DeskTransparency = 18;
             if (copy.DeskTransparency < 0) copy.DeskTransparency = 0;
-            if (copy.DeskTransparency > 55) copy.DeskTransparency = 55;
-            if (Double.IsNaN(copy.DeskWidth) || copy.DeskWidth < 300) copy.DeskWidth = 350;
-            if (Double.IsNaN(copy.DeskHeight) || copy.DeskHeight < 215) copy.DeskHeight = 380;
+            if (copy.DeskTransparency > 65) copy.DeskTransparency = 65;
+            if (Double.IsNaN(copy.MonthTransparency) || Double.IsInfinity(copy.MonthTransparency))
+                copy.MonthTransparency = 22;
+            if (copy.MonthTransparency < 0) copy.MonthTransparency = 0;
+            if (copy.MonthTransparency > 65) copy.MonthTransparency = 65;
+            if (Double.IsNaN(copy.WeekTransparency) || Double.IsInfinity(copy.WeekTransparency))
+                copy.WeekTransparency = 22;
+            if (copy.WeekTransparency < 0) copy.WeekTransparency = 0;
+            if (copy.WeekTransparency > 65) copy.WeekTransparency = 65;
+            // 嵌入桌面与置顶互斥：优先尊重嵌入桌面
+            if (copy.EmbedOnDesktop) copy.MainTopmost = false;
+            if (Double.IsNaN(copy.DeskWidth) || copy.DeskWidth < 300) copy.DeskWidth = 340;
+            if (Double.IsNaN(copy.DeskHeight) || copy.DeskHeight < 215) copy.DeskHeight = 460;
             if (Double.IsNaN(copy.DeskLeft) || Double.IsInfinity(copy.DeskLeft)
                 || Double.IsNaN(copy.DeskTop) || Double.IsInfinity(copy.DeskTop))
             {

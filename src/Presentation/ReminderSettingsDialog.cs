@@ -29,7 +29,7 @@ namespace Shixu
             {
                 Title = "提醒与投递策略",
                 Content = page,
-                Width = 470,
+                Width = 540,
                 SizeToContent = SizeToContent.Height,
                 ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,

@@ -1,0 +1,43 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      TextElement.FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"
+      TextElement.Foreground="#F5F5F7" TextElement.FontSize="13">
+ <Border Name="MonthSurface" Background="#1C1E24" CornerRadius="14" BorderThickness="1" BorderBrush="#383D4A" Padding="18,14">
+  <Grid>
+   <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/>
+    <RowDefinition Height="Auto"/>
+    <RowDefinition Height="*"/>
+    <RowDefinition Height="Auto"/>
+   </Grid.RowDefinitions>
+
+   <DockPanel Margin="0,0,0,10" LastChildFill="True">
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+     <ComboBox Name="MonthFilter" SelectedIndex="0" MinWidth="88" Height="26" Margin="0,0,8,0" VerticalContentAlignment="Center" AutomationProperties.Name="月历筛选维度">
+      <ComboBoxItem Content="全部排期"/>
+      <ComboBoxItem Content="仅提醒"/>
+     </ComboBox>
+     <Button Name="MonthPrev" Content="‹" Foreground="#F5F5F7" Background="#2A2F3A" BorderBrush="#3E4554" BorderThickness="1" Padding="8,1" FontSize="15" Margin="0,0,4,0" ToolTip="上个月"/>
+     <Button Name="MonthToday" Content="今天" Foreground="#F5F5F7" Background="#2A2F3A" BorderBrush="#3E4554" BorderThickness="1" Padding="9,3" FontSize="12" Margin="0,0,4,0"/>
+     <Button Name="MonthNext" Content="›" Foreground="#F5F5F7" Background="#2A2F3A" BorderBrush="#3E4554" BorderThickness="1" Padding="8,1" FontSize="15" Margin="0,0,8,0" ToolTip="下个月"/>
+     <Button Name="CloseMonth" Content="×" Foreground="#AEAEB2" Background="Transparent" BorderThickness="0" Padding="6,0" FontSize="18" ToolTip="关闭透明月历" AutomationProperties.Name="关闭透明月历"/>
+    </StackPanel>
+    <Border Name="MonthGrip" Background="Transparent" Cursor="SizeAll" ToolTip="拖动透明月历">
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <TextBlock Name="MonthTitle" FontSize="20" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+      <TextBlock Name="MonthSubtitle" FontSize="12" Foreground="#98A2B3" Margin="10,0,0,0" VerticalAlignment="Center"/>
+     </StackPanel>
+    </Border>
+   </DockPanel>
+
+   <UniformGrid Name="MonthHeaders" Grid.Row="1" Columns="7" Rows="1" Margin="0,0,0,6"/>
+   <UniformGrid Name="MonthGrid" Grid.Row="2" Columns="7" Rows="6"/>
+
+   <DockPanel Grid.Row="3" Margin="0,10,0,0">
+    <CheckBox Name="MonthEmbed" DockPanel.Dock="Right" Content="嵌入桌面" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="14,0,0,0"/>
+    <TextBlock Text="背景透明度" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center" Margin="0,0,8,0"/>
+    <Slider Name="MonthTransparency" Minimum="0" Maximum="65" Value="22" Width="150" VerticalAlignment="Center" AutomationProperties.Name="月历背景透明度"/>
+    <TextBlock Text="点击日期可在主窗口查看当日详情" FontSize="11" Foreground="#8E8E93" VerticalAlignment="Center" Margin="14,0,0,0"/>
+   </DockPanel>
+  </Grid>
+ </Border>
+</Grid>

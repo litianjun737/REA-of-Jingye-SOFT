@@ -466,7 +466,7 @@ class Verify
         ((TextBox)settingsPage.FindName("AutoCloseSecondsInput")).Text = "60";
         ((TextBox)settingsPage.FindName("ImportantIntervalInput")).Text = "15";
         ((TextBox)settingsPage.FindName("SnoozePresetsInput")).Text = "5, 15, 60";
-        Snapshot(settingsPage, Path.Combine(outDir, "settings-preview.png"), 470, 505);
+        Snapshot(settingsPage, Path.Combine(outDir, "settings-preview.png"), 540, 675);
     }
 
     static void VerifyDisplayPreferenceAndPersistence(string root, string outDir)
@@ -495,9 +495,13 @@ class Verify
             && loaded.DeskHasPosition && Math.Abs(loaded.DeskLeft - 220) < 0.001,
             "XmlDisplayPreferenceStore persists and reloads all display preferences");
 
-        var clamped = new DisplayPreference { DeskTransparency = 99, DeskWidth = 100, DeskHeight = 50 }.Normalize();
-        Check(Math.Abs(clamped.DeskTransparency - 55) < 0.001 && Math.Abs(clamped.DeskWidth - 350) < 0.001 && Math.Abs(clamped.DeskHeight - 380) < 0.001,
-            "DisplayPreference normalizes out-of-range transparency and desk dimensions");
+        var clamped = new DisplayPreference { DeskTransparency = 99, MonthTransparency = 99, WeekTransparency = -5, DeskWidth = 100, DeskHeight = 50, EmbedOnDesktop = true, MainTopmost = true }.Normalize();
+        Check(Math.Abs(clamped.DeskTransparency - 65) < 0.001
+            && Math.Abs(clamped.MonthTransparency - 65) < 0.001
+            && Math.Abs(clamped.WeekTransparency - 0) < 0.001
+            && Math.Abs(clamped.DeskWidth - 340) < 0.001 && Math.Abs(clamped.DeskHeight - 460) < 0.001
+            && clamped.EmbedOnDesktop && !clamped.MainTopmost,
+            "DisplayPreference normalizes transparency, desk dimensions, and embed/topmost exclusivity");
 
         // 2. 周起始日计算
         var tue = new DateTime(2026, 12, 8);
@@ -565,14 +569,108 @@ class Verify
         var displayPage = Layouts.Load("DisplaySettings.xaml");
         Check(displayPage.FindName("CompletedEffectInput") != null
             && displayPage.FindName("WeekStartInput") != null
+            && displayPage.FindName("EmbedDesktopInput") != null
             && displayPage.FindName("MainTopmostInput") != null
+            && displayPage.FindName("LockWindowInput") != null
+            && displayPage.FindName("DeskAutoHideInput") != null
+            && displayPage.FindName("MinimizeTrayInput") != null
             && displayPage.FindName("GlobalHotkeysInput") != null
             && displayPage.FindName("DeskTransparencyInput") != null
             && displayPage.FindName("ResetDeskPositionButton") != null
             && displayPage.FindName("SaveDisplayButton") != null,
-            "DisplaySettings.xaml exposes all display and desktop preference controls");
+            "DisplaySettings.xaml exposes all display, embed, tray, and desktop preference controls");
+        ((CheckBox)displayPage.FindName("DeskAutoHideInput")).IsChecked = true;
         ((CheckBox)displayPage.FindName("GlobalHotkeysInput")).IsChecked = true;
-        Snapshot(displayPage, Path.Combine(outDir, "display-settings-preview.png"), 490, 565);
+        ((CheckBox)displayPage.FindName("MinimizeTrayInput")).IsChecked = true;
+        Snapshot(displayPage, Path.Combine(outDir, "display-settings-preview.png"), 560, 770);
+    }
+
+    static void VerifyDesktopEmbedAndCalendarWidgets(string root, string outDir)
+    {
+        var wAgenda = new Agenda(new InMemoryAgendaStore());
+        var today = DateTime.Today;
+        wAgenda.Save(null, "产品设计评审", today.AddHours(10), true, false, null, "工作", true, "teal");
+        wAgenda.Save(null, "整理技术文档", today.AddHours(15), false, false, null, "研发", false, "amber");
+        wAgenda.Save(null, "团队周会同步", today.AddDays(1).AddHours(9).AddMinutes(30), true, false, null, "工作", false, "indigo");
+        wAgenda.Save(null, "版本发布验收", today.AddDays(3).AddHours(16), true, false, null, "研发", true, "coral");
+
+        var prefPath = Path.Combine(root, "embed-pref.xml");
+        var dStore = new XmlDisplayPreferenceStore(prefPath);
+        var p = new Planner(wAgenda, null, dStore);
+        var pPage = p.Page;
+        p.Content = null;
+
+        Check(pPage.FindName("MonthWidget") != null
+            && pPage.FindName("WeekWidget") != null
+            && pPage.FindName("EmbedToggleButton") != null,
+            "Main.xaml exposes MonthWidget, WeekWidget, and EmbedToggleButton");
+
+        bool embeddedOn = p.ToggleEmbedDesktop();
+        var afterEmbed = new XmlDisplayPreferenceStore(prefPath).Load();
+        Check(embeddedOn && afterEmbed.EmbedOnDesktop && !afterEmbed.MainTopmost && !p.ShowInTaskbar
+            && Convert.ToString(((Button)pPage.FindName("EmbedToggleButton")).Content).Contains("开"),
+            "ToggleEmbedDesktop activates desktop embed mode, hides taskbar entry, and persists");
+
+        bool embeddedOff = p.ToggleEmbedDesktop();
+        var afterRestore = new XmlDisplayPreferenceStore(prefPath).Load();
+        Check(!embeddedOff && !afterRestore.EmbedOnDesktop && p.ShowInTaskbar
+            && Convert.ToString(((Button)pPage.FindName("EmbedToggleButton")).Content).Contains("关"),
+            "ToggleEmbedDesktop cleanly restores normal window mode");
+
+        // 透明月历挂件验证与离屏截图
+        DateTime? monthPicked = null;
+        var monthWin = new MonthCalendarWidget(wAgenda, dStore, d => monthPicked = d, today);
+        var monthGrid = (System.Windows.Controls.Primitives.UniformGrid)monthWin.Page.FindName("MonthGrid");
+        Check(monthGrid.Children.Count == 42, "MonthCalendarWidget renders 42-cell month grid");
+        var firstCell = monthGrid.Children.OfType<Button>().First();
+        firstCell.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(monthPicked.HasValue && monthPicked.Value == (DateTime)firstCell.Tag,
+            "MonthCalendarWidget clicking date cell notifies host with exact date");
+        ((Slider)monthWin.Page.FindName("MonthTransparency")).Value = 30;
+        Check(Math.Abs(new XmlDisplayPreferenceStore(prefPath).Load().MonthTransparency - 30) < 0.001,
+            "MonthCalendarWidget persists transparency preference");
+        var monthPage = monthWin.Page;
+        monthWin.Content = null;
+        Snapshot(monthPage, Path.Combine(outDir, "month-preview.png"), 760, 560);
+
+        // 桌面周挂件验证与离屏截图
+        DateTime? weekPicked = null;
+        var weekWin = new WeekBarWidget(wAgenda, dStore, d => weekPicked = d, today);
+        var weekGrid = (System.Windows.Controls.Primitives.UniformGrid)weekWin.Page.FindName("WeekBarGrid");
+        Check(weekGrid.Children.Count == 7, "WeekBarWidget renders 7-day horizontal strip");
+        var todayCell = weekGrid.Children.OfType<Button>().Single(b => ((DateTime)b.Tag) == today);
+        todayCell.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(weekPicked.HasValue && weekPicked.Value == today,
+            "WeekBarWidget clicking day cell notifies host with exact date");
+        ((Slider)weekWin.Page.FindName("WeekBarTransparency")).Value = 28;
+        Check(Math.Abs(new XmlDisplayPreferenceStore(prefPath).Load().WeekTransparency - 28) < 0.001,
+            "WeekBarWidget persists transparency preference");
+        var weekPage = weekWin.Page;
+        weekWin.Content = null;
+        Snapshot(weekPage, Path.Combine(outDir, "week-preview.png"), 780, 195);
+
+        // 桌面清单吸顶自动收起/展开与防最大化验证
+        var dockDesk = new DeskList(wAgenda, delegate { }, new InMemoryDisplayPreferenceStore(DisplayPreference.CreateDefault()));
+        double initialHeight = dockDesk.Height;
+        dockDesk.WindowState = WindowState.Maximized;
+        Check(dockDesk.WindowState == WindowState.Normal,
+            "DeskList WindowSnapGuard prevents accidental Aero Snap maximization");
+        dockDesk.Top = SystemParameters.WorkArea.Top + 4;
+        dockDesk.CheckTopDock();
+        Check(dockDesk.IsDockedTop && Math.Abs(dockDesk.Top - SystemParameters.WorkArea.Top) < 0.5,
+            "DeskList snaps to top edge without maximizing");
+        dockDesk.CollapseDocked();
+        Check(dockDesk.IsCollapsed && dockDesk.Height < 30
+            && ((Border)dockDesk.Page.FindName("DockedStrip")).Visibility == Visibility.Visible
+            && ((Border)dockDesk.Page.FindName("Surface")).Visibility == Visibility.Collapsed,
+            "DeskList collapses into sleek top grabber strip when docked");
+        dockDesk.ExpandDocked();
+        Check(!dockDesk.IsCollapsed && Math.Abs(dockDesk.Height - initialHeight) < 1.0
+            && ((Border)dockDesk.Page.FindName("Surface")).Visibility == Visibility.Visible,
+            "DeskList expands cleanly back to original portrait height");
+        dockDesk.Top = SystemParameters.WorkArea.Top + 120;
+        dockDesk.CheckTopDock();
+        Check(!dockDesk.IsDockedTop, "DeskList undocks automatically when dragged away from top edge");
     }
 
     static void VerifyTimelineAuditAndProtection(string root, string outDir)
@@ -740,6 +838,7 @@ class Verify
             VerifySnoozeAndReminderPolicy(args[0], args[1]);
             VerifyDisplayPreferenceAndPersistence(args[0], args[1]);
             VerifyTimelineAuditAndProtection(args[0], args[1]);
+            VerifyDesktopEmbedAndCalendarWidgets(args[0], args[1]);
 
             // WPF UI, DeskList, CaptureDialog, Category/Search, and Offscreen Snapshots
             var sample = new Agenda(Path.Combine(args[0], "sample.xml"));
@@ -756,7 +855,7 @@ class Verify
             planner.Content = null;
             page.Language = XmlLanguage.GetLanguage("zh-CN");
             Check(((StackPanel)page.FindName("Rows")).Children.Count == 4, "day view shows four fixtures");
-            Snapshot(page, Path.Combine(args[1], "preview.png"), 960, 625);
+            Snapshot(page, Path.Combine(args[1], "preview.png"), 1000, 700);
 
             ((TextBox)page.FindName("SearchInput")).Text = "日历";
             Check(((StackPanel)page.FindName("Rows")).Children.Count == 1, "search input filters visible rows");
@@ -782,7 +881,7 @@ class Verify
                 ((FrameworkElement)editor.FindName(name)).Visibility = Visibility.Visible;
             ((TextBlock)editor.FindName("FormHeading")).Text = "编辑日程";
             ((TextBox)editor.FindName("TitleInput")).Text = "每周复盘";
-            Snapshot(editor, Path.Combine(args[1], "editor-preview.png"), 440, 690);
+            Snapshot(editor, Path.Combine(args[1], "editor-preview.png"), 440, 720);
 
             var lines = TodoExtractor.Extract("- [ ] 核对议程\n- [x] 上次已做\n1. 约时间\n\n☐ 联系设计师\n2026.12.01 样稿").Select(c => c.Title).ToArray();
             Check(lines.SequenceEqual(new[] { "核对议程", "约时间", "联系设计师", "2026.12.01 样稿" }), "extract open checklist lines and preserve dates");
@@ -839,7 +938,7 @@ class Verify
             slider.Value = 15;
             var deskPage = desk.Page;
             desk.Content = null;
-            Snapshot(deskPage, Path.Combine(args[1], "desktop-preview.png"), 350, 420);
+            Snapshot(deskPage, Path.Combine(args[1], "desktop-preview.png"), 340, 460);
 
             var scheduledToggle = deskRows.Children.OfType<CheckBox>().Single(c => (string)c.Tag == unscheduled.Id);
             scheduledToggle.IsChecked = true;

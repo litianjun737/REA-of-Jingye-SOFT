@@ -28,9 +28,9 @@ namespace Shixu
 
             window = new Window
             {
-                Title = "显示与交互偏好",
+                Title = "显示与桌面驻留偏好",
                 Content = page,
-                Width = 490,
+                Width = 560,
                 SizeToContent = SizeToContent.Height,
                 ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -39,7 +39,11 @@ namespace Shixu
 
             var completedEffect = (ComboBox)page.FindName("CompletedEffectInput");
             var weekStart = (ComboBox)page.FindName("WeekStartInput");
+            var embedDesktop = (CheckBox)page.FindName("EmbedDesktopInput");
             var mainTopmost = (CheckBox)page.FindName("MainTopmostInput");
+            var lockWindow = (CheckBox)page.FindName("LockWindowInput");
+            var deskAutoHide = (CheckBox)page.FindName("DeskAutoHideInput");
+            var minimizeTray = (CheckBox)page.FindName("MinimizeTrayInput");
             var globalHotkeys = (CheckBox)page.FindName("GlobalHotkeysInput");
             var deskTrans = (Slider)page.FindName("DeskTransparencyInput");
             var deskTransLabel = (TextBlock)page.FindName("DeskTransparencyLabel");
@@ -47,10 +51,23 @@ namespace Shixu
 
             completedEffect.SelectedIndex = (int)current.CompletedEffect;
             weekStart.SelectedIndex = current.WeekStartsOnSunday ? 1 : 0;
+            embedDesktop.IsChecked = current.EmbedOnDesktop;
             mainTopmost.IsChecked = current.MainTopmost;
+            lockWindow.IsChecked = current.LockMainWindow;
+            deskAutoHide.IsChecked = current.DeskAutoHideAtTop;
+            minimizeTray.IsChecked = current.MinimizeToTrayOnClose;
             globalHotkeys.IsChecked = current.EnableGlobalHotkeys;
             deskTrans.Value = current.DeskTransparency;
             deskTransLabel.Text = Math.Round(deskTrans.Value).ToString(CultureInfo.InvariantCulture) + "%";
+
+            embedDesktop.Click += delegate
+            {
+                if (embedDesktop.IsChecked == true) mainTopmost.IsChecked = false;
+            };
+            mainTopmost.Click += delegate
+            {
+                if (mainTopmost.IsChecked == true) embedDesktop.IsChecked = false;
+            };
 
             deskTrans.ValueChanged += delegate
             {
@@ -68,7 +85,11 @@ namespace Shixu
                 var latest = store.Load();
                 latest.CompletedEffect = (CompletedDisplayMode)Math.Max(0, completedEffect.SelectedIndex);
                 latest.WeekStartsOnSunday = weekStart.SelectedIndex == 1;
-                latest.MainTopmost = mainTopmost.IsChecked == true;
+                latest.EmbedOnDesktop = embedDesktop.IsChecked == true;
+                latest.MainTopmost = !latest.EmbedOnDesktop && mainTopmost.IsChecked == true;
+                latest.LockMainWindow = lockWindow.IsChecked == true;
+                latest.DeskAutoHideAtTop = deskAutoHide.IsChecked == true;
+                latest.MinimizeToTrayOnClose = minimizeTray.IsChecked == true;
                 latest.EnableGlobalHotkeys = globalHotkeys.IsChecked == true;
                 latest.DeskTransparency = Math.Round(deskTrans.Value);
                 if (resetDeskPosition)

@@ -1,0 +1,32 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      TextElement.FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"
+      TextElement.Foreground="#F5F5F7" TextElement.FontSize="12">
+ <Border Name="WeekSurface" Background="#1C1E24" CornerRadius="14" BorderThickness="1" BorderBrush="#383D4A" Padding="16,12">
+  <Grid>
+   <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/>
+    <RowDefinition Height="*"/>
+   </Grid.RowDefinitions>
+
+   <DockPanel Margin="0,0,0,10" LastChildFill="True">
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+     <Button Name="WeekBarPrev" Content="‹" Foreground="#F5F5F7" Background="#2A2F3A" BorderBrush="#3E4554" BorderThickness="1" Padding="7,0" FontSize="15" Margin="0,0,4,0" ToolTip="上一周"/>
+     <Button Name="WeekBarToday" Content="本周" Foreground="#F5F5F7" Background="#2A2F3A" BorderBrush="#3E4554" BorderThickness="1" Padding="8,2" FontSize="11" Margin="0,0,4,0"/>
+     <Button Name="WeekBarNext" Content="›" Foreground="#F5F5F7" Background="#2A2F3A" BorderBrush="#3E4554" BorderThickness="1" Padding="7,0" FontSize="15" Margin="0,0,10,0" ToolTip="下一周"/>
+     <TextBlock Text="透明度" Foreground="#AEAEB2" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+     <Slider Name="WeekBarTransparency" Minimum="0" Maximum="65" Value="22" Width="88" VerticalAlignment="Center" Margin="0,0,10,0" AutomationProperties.Name="周挂件透明度"/>
+     <CheckBox Name="WeekBarEmbed" Content="嵌入桌面" Foreground="#E5E7EB" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
+     <Button Name="CloseWeekBar" Content="×" Foreground="#AEAEB2" Background="Transparent" BorderThickness="0" Padding="5,0" FontSize="17" ToolTip="关闭桌面周挂件" AutomationProperties.Name="关闭桌面周挂件"/>
+    </StackPanel>
+    <Border Name="WeekBarGrip" Background="Transparent" Cursor="SizeAll" ToolTip="拖动桌面周挂件">
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <TextBlock Name="WeekBarTitle" FontSize="16" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+      <TextBlock Name="WeekBarRange" FontSize="12" Foreground="#98A2B3" Margin="10,0,0,0" VerticalAlignment="Center"/>
+     </StackPanel>
+    </Border>
+   </DockPanel>
+
+   <UniformGrid Name="WeekBarGrid" Grid.Row="1" Columns="7" Rows="1"/>
+  </Grid>
+ </Border>
+</Grid>

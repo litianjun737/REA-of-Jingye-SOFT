@@ -62,7 +62,7 @@ namespace Shixu
             var resolvedPolicy = (policy ?? ReminderPolicy.CreateDefault()).Normalize();
             bool important = entry != null && entry.Important;
 
-            var accentBrush = important ? Palette.ImportantFg : Palette.DayDotActive;
+            var accentBrush = important ? Palette.Of("#FF9F0A") : Palette.WidgetAccent;
             var stack = new StackPanel();
 
             var header = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 6) };
@@ -125,8 +125,8 @@ namespace Shixu
                     Tag = currentMinutes,
                     FontSize = 12,
                     Foreground = Palette.ToastText,
-                    Background = Palette.Of("#244C64"),
-                    BorderBrush = Palette.Of("#3B6E8C"),
+                    Background = Palette.Of("#2A2F3A"),
+                    BorderBrush = Palette.Of("#3F4656"),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(9, 4, 9, 4),
                     Margin = new Thickness(0, 0, 6, 4)
@@ -167,8 +167,8 @@ namespace Shixu
                 Background = Palette.ToastSurface,
                 BorderBrush = accentBrush,
                 BorderThickness = new Thickness(3, 1, 1, 1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(14, 11, 14, 10),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(15, 12, 15, 11),
                 Child = stack
             };
         }

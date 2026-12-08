@@ -1,42 +1,72 @@
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F3F6FA" TextElement.FontFamily="Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#18293A" TextElement.FontSize="14">
- <StackPanel Margin="26,22">
-  <TextBlock Text="提醒与投递策略" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,6"/>
-  <TextBlock Text="策略独立保存，不污染日程条目数据。" Foreground="#526D80" FontSize="12" Margin="0,0,0,16"/>
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F8F9FB" TextElement.FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#1D1D1F" TextElement.FontSize="13.5">
+ <StackPanel Margin="28,24">
+  <TextBlock Text="提醒与投递策略" FontSize="22" FontWeight="SemiBold" Foreground="#1D1D1F" Margin="0,0,0,6"/>
+  <TextBlock Text="策略独立保存，与日程条目数据解耦，修改后立即生效。" Foreground="#6E6E73" FontSize="12.5" Margin="0,0,0,18"/>
 
-  <Border Background="White" CornerRadius="10" BorderBrush="#CEDBE5" BorderThickness="1" Padding="14,12" Margin="0,0,0,12">
+  <Border Background="White" CornerRadius="12" BorderBrush="#E5E7EB" BorderThickness="1" Padding="20,16" Margin="0,0,0,16">
    <StackPanel>
-    <TextBlock Text="本地投递行为" FontSize="13" FontWeight="SemiBold" Foreground="#49667D" Margin="0,0,0,10"/>
-    <CheckBox Name="StartupCatchupInput" Content="软件启动时补发离线期间错过的提醒" Margin="0,0,0,10" VerticalContentAlignment="Center"/>
-    <DockPanel Margin="0,0,0,10" LastChildFill="False">
-     <CheckBox Name="AutoCloseNormalInput" Content="普通提醒自动关闭（重要事项始终常驻）" VerticalAlignment="Center" VerticalContentAlignment="Center"/>
-     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-      <TextBox Name="AutoCloseSecondsInput" Width="56" Height="28" Padding="6,3" BorderBrush="#91A9BA" VerticalContentAlignment="Center" AutomationProperties.Name="普通提醒自动关闭秒数"/>
-      <TextBlock Text="秒" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#526D80"/>
+    <TextBlock Text="本地投递行为" FontSize="12" FontWeight="SemiBold" Foreground="#8E8E93" Margin="0,0,0,14"/>
+
+    <CheckBox Name="StartupCatchupInput" VerticalContentAlignment="Top">
+     <StackPanel Margin="2,-1,0,0">
+      <TextBlock Text="软件启动时补发离线错过的提醒" FontSize="13.5" Foreground="#1D1D1F"/>
+      <TextBlock Text="关闭后，退出期间已过期的提醒不会在下次启动时集中弹窗" FontSize="11.5" Foreground="#8E8E93" Margin="0,3,0,0"/>
      </StackPanel>
+    </CheckBox>
+
+    <Border Height="1" Background="#F0F2F5" Margin="0,13"/>
+
+    <DockPanel LastChildFill="True">
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0">
+      <TextBox Name="AutoCloseSecondsInput" Width="62" Height="30" Padding="8,4" BorderBrush="#D2D7E0" VerticalContentAlignment="Center" AutomationProperties.Name="普通提醒自动关闭秒数"/>
+      <TextBlock Text="秒" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#6E6E73" FontSize="12.5"/>
+     </StackPanel>
+     <CheckBox Name="AutoCloseNormalInput" VerticalContentAlignment="Top">
+      <StackPanel Margin="2,-1,0,0">
+       <TextBlock Text="普通提醒自动关闭" FontSize="13.5" Foreground="#1D1D1F"/>
+       <TextBlock Text="仅对普通条目生效，重要事项始终常驻等待处理" FontSize="11.5" Foreground="#8E8E93" Margin="0,3,0,0"/>
+      </StackPanel>
+     </CheckBox>
     </DockPanel>
-    <CheckBox Name="HolidayDndInput" Content="节假日免打扰（内置法定节假日暂停提醒弹窗）" VerticalContentAlignment="Center"/>
+
+    <Border Height="1" Background="#F0F2F5" Margin="0,13"/>
+
+    <CheckBox Name="HolidayDndInput" VerticalContentAlignment="Top">
+     <StackPanel Margin="2,-1,0,0">
+      <TextBlock Text="节假日免打扰" FontSize="13.5" Foreground="#1D1D1F"/>
+      <TextBlock Text="命中内置法定节假日时暂停提醒弹窗，工作日恢复" FontSize="11.5" Foreground="#8E8E93" Margin="0,3,0,0"/>
+     </StackPanel>
+    </CheckBox>
    </StackPanel>
   </Border>
 
-  <Border Background="White" CornerRadius="10" BorderBrush="#CEDBE5" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
+  <Border Background="White" CornerRadius="12" BorderBrush="#E5E7EB" BorderThickness="1" Padding="20,16" Margin="0,0,0,12">
    <StackPanel>
-    <TextBlock Text="追提醒与延时预设" FontSize="13" FontWeight="SemiBold" Foreground="#49667D" Margin="0,0,0,10"/>
-    <DockPanel Margin="0,0,0,10" LastChildFill="False">
-     <TextBlock Text="重要事项未完成时循环追提醒间隔（0 为关闭）" VerticalAlignment="Center"/>
-     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-      <TextBox Name="ImportantIntervalInput" Width="56" Height="28" Padding="6,3" BorderBrush="#91A9BA" VerticalContentAlignment="Center" AutomationProperties.Name="重要事项追提醒间隔分钟"/>
-      <TextBlock Text="分钟" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#526D80"/>
+    <TextBlock Text="追提醒与延时预设" FontSize="12" FontWeight="SemiBold" Foreground="#8E8E93" Margin="0,0,0,14"/>
+
+    <DockPanel LastChildFill="True">
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0">
+      <TextBox Name="ImportantIntervalInput" Width="62" Height="30" Padding="8,4" BorderBrush="#D2D7E0" VerticalContentAlignment="Center" AutomationProperties.Name="重要事项追提醒间隔分钟"/>
+      <TextBlock Text="分钟" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#6E6E73" FontSize="12.5"/>
+     </StackPanel>
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock Text="重要事项循环追提醒间隔" FontSize="13.5" Foreground="#1D1D1F"/>
+      <TextBlock Text="未完成时按该间隔持续追提醒，填 0 表示关闭" FontSize="11.5" Foreground="#8E8E93" Margin="0,3,0,0"/>
      </StackPanel>
     </DockPanel>
-    <Label Target="{Binding ElementName=SnoozePresetsInput}" Content="提醒卡片延时（Snooze）快捷预设（分钟，逗号分隔，最多 5 项）" Padding="0,0,0,5" FontSize="13"/>
-    <TextBox Name="SnoozePresetsInput" Padding="7,5" Height="32" BorderBrush="#91A9BA" AutomationProperties.Name="延时预设分钟"/>
+
+    <Border Height="1" Background="#F0F2F5" Margin="0,13"/>
+
+    <TextBlock Text="提醒卡片延时（Snooze）快捷预设" FontSize="13.5" Foreground="#1D1D1F"/>
+    <TextBlock Text="填写分钟数并用逗号分隔（最多 5 项，例如 5, 15, 60）" FontSize="11.5" Foreground="#8E8E93" Margin="0,3,0,8"/>
+    <TextBox Name="SnoozePresetsInput" Padding="10,6" Height="34" BorderBrush="#D2D7E0" VerticalContentAlignment="Center" AutomationProperties.Name="延时预设分钟"/>
    </StackPanel>
   </Border>
 
-  <TextBlock Name="PolicyErrorText" MinHeight="22" Foreground="#9F3A28" Margin="0,2,0,8" TextWrapping="Wrap"/>
+  <TextBlock Name="PolicyErrorText" MinHeight="20" Foreground="#D70015" FontSize="12" Margin="2,2,2,10" TextWrapping="Wrap"/>
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-   <Button Content="取消" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
-   <Button Name="SavePolicyButton" Content="保存策略" IsDefault="True" Background="#0B607E" Foreground="White" Padding="16,7"/>
+   <Button Content="取消" IsCancel="True" Padding="18,8" Margin="0,0,10,0"/>
+   <Button Name="SavePolicyButton" Content="保存策略" IsDefault="True" Background="#007AFF" Foreground="White" FontWeight="SemiBold" Padding="18,8"/>
   </StackPanel>
  </StackPanel>
 </Grid>
