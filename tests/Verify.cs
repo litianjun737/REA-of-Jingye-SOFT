@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -19,7 +20,7 @@ class Verify
         Console.WriteLine("PASS " + name);
     }
 
-    static void Snapshot(Grid page, string path, int w, int h)
+    static void Snapshot(FrameworkElement page, string path, int w, int h)
     {
         page.Measure(new Size(w, h));
         page.Arrange(new Rect(0, 0, w, h));
@@ -312,6 +313,183 @@ class Verify
             "shared Labels formats important flag and reminder summary");
     }
 
+    static string[] DeliverWithPolicy(Agenda agenda, DateTime now, ReminderPolicy policy, bool isStartup = false)
+    {
+        var ids = new List<string>();
+        agenda.DeliverDue(now, policy, due => ids.AddRange(due.Select(e => e.Id)), isStartup);
+        return ids.ToArray();
+    }
+
+    static void VerifySnoozeAndReminderPolicy(string root, string outDir)
+    {
+        // 1. 单次条目 Snooze 重装提醒并落盘
+        var snoozePath = Path.Combine(root, "snooze.xml");
+        var agenda = new Agenda(snoozePath);
+        var t0 = new DateTime(2026, 12, 8, 9, 0, 0);
+        var oneOffId = agenda.Save(null, "提交周报", t0, true, false, null, "工作", false, "teal");
+        Check(Deliver(agenda, t0).Single() == oneOffId, "snooze fixture fires initially");
+        agenda.Snooze(oneOffId, TimeSpan.FromMinutes(15), t0);
+        var reloadedSnooze = new Agenda(snoozePath);
+        Check(reloadedSnooze.Items.Single(e => e.Id == oneOffId).At == t0.AddMinutes(15)
+            && !reloadedSnooze.Items.Single(e => e.Id == oneOffId).Notified,
+            "one-off snooze updates reminder slot and rearms delivery on disk");
+        Check(Deliver(reloadedSnooze, t0.AddMinutes(14)).Length == 0
+            && Deliver(reloadedSnooze, t0.AddMinutes(15)).Single() == oneOffId,
+            "one-off snooze stays quiet before delay and fires at snoozed time");
+
+        // 2. 周期条目连续多次 Snooze 仍保持原始 BaseAt 锚点，完成后回到原周期网格
+        var wed10 = new DateTime(2026, 12, 9, 10, 0, 0);
+        var recurId = reloadedSnooze.Save(null, "周三同步", wed10, true, false,
+            new RecurrenceRule { Frequency = RecurrenceFrequency.Weekly, Interval = 1 }, "研发", true, "amber");
+        reloadedSnooze.Snooze(recurId, TimeSpan.FromMinutes(15), wed10);
+        reloadedSnooze.Snooze(recurId, TimeSpan.FromMinutes(30), wed10.AddMinutes(15));
+        var snoozedRecur = reloadedSnooze.Items.Single(e => e.Id == recurId);
+        Check(snoozedRecur.At == wed10.AddMinutes(45) && snoozedRecur.BaseAt == wed10,
+            "repeated snooze on recurring entry preserves original BaseAt anchor");
+        reloadedSnooze.Complete(recurId, true, wed10.AddMinutes(46));
+        var nextRecur = reloadedSnooze.Items.Single(e => e.Id == recurId);
+        Check(nextRecur.At == wed10.AddDays(7) && nextRecur.BaseAt == DateTime.MinValue,
+            "completing snoozed recurring entry returns next period to original weekly anchor");
+
+        // 3. 已完成条目禁止 Snooze
+        reloadedSnooze.Complete(oneOffId, true, t0.AddMinutes(20));
+        bool rejectedCompletedSnooze = false;
+        try { reloadedSnooze.Snooze(oneOffId, TimeSpan.FromMinutes(5), t0.AddMinutes(20)); }
+        catch (InvalidOperationException) { rejectedCompletedSnooze = true; }
+        Check(rejectedCompletedSnooze, "completed entry rejects snooze");
+
+        // 4. 重要事项间隔追提醒 vs 普通事项一次性提醒
+        var followAgenda = new Agenda(new InMemoryAgendaStore());
+        var impId = followAgenda.Save(null, "客户紧急回电", t0, true, false, null, "工作", true, "coral");
+        var normId = followAgenda.Save(null, "普通查阅", t0, true, false, null, "工作", false, "");
+        var repeatPolicy = new ReminderPolicy { ImportantRepeatMinutes = 15, StartupCatchup = true, HolidayDoNotDisturb = false };
+        var firstWave = DeliverWithPolicy(followAgenda, t0, repeatPolicy);
+        Check(firstWave.Contains(impId) && firstWave.Contains(normId), "initial wave delivers both important and normal entries");
+        Check(DeliverWithPolicy(followAgenda, t0.AddMinutes(10), repeatPolicy).Length == 0,
+            "important follow-up stays quiet before repeat interval");
+        var secondWave = DeliverWithPolicy(followAgenda, t0.AddMinutes(15), repeatPolicy);
+        Check(secondWave.Length == 1 && secondWave[0] == impId,
+            "important entry repeats at configured interval while normal entry stays quiet");
+        var thirdWave = DeliverWithPolicy(followAgenda, t0.AddMinutes(30), repeatPolicy);
+        Check(thirdWave.Length == 1 && thirdWave[0] == impId,
+            "important entry continues repeating until completed");
+        followAgenda.Complete(impId, true, t0.AddMinutes(31));
+        Check(DeliverWithPolicy(followAgenda, t0.AddMinutes(45), repeatPolicy).Length == 0,
+            "completing important entry stops follow-up reminders");
+
+        // 5. 启动补发关闭时静默吞掉历史遗漏，但后续新到期正常触发
+        var startupAgenda = new Agenda(new InMemoryAgendaStore());
+        var missedId = startupAgenda.Save(null, "离线遗漏事项", t0, true);
+        var freshId = startupAgenda.Save(null, "启动后新到期", t0.AddHours(1).AddMinutes(5), true);
+        var noCatchupPolicy = new ReminderPolicy { StartupCatchup = false, ImportantRepeatMinutes = 0 };
+        Check(DeliverWithPolicy(startupAgenda, t0.AddHours(1), noCatchupPolicy, true).Length == 0,
+            "disabling startup catchup suppresses missed reminders on startup");
+        Check(DeliverWithPolicy(startupAgenda, t0.AddHours(1).AddMinutes(1), noCatchupPolicy, false).Length == 0,
+            "suppressed startup reminders do not re-fire on next tick");
+        Check(DeliverWithPolicy(startupAgenda, t0.AddHours(1).AddMinutes(5), noCatchupPolicy, false).Single() == freshId,
+            "newly due reminder still fires normally after startup suppression");
+        Check(startupAgenda.Items.Single(e => e.Id == missedId).Notified,
+            "suppressed missed entry is marked notified");
+
+        // 6. 节假日免打扰（共享 HolidayCalendar）
+        var nationalDay = new DateTime(2026, 10, 1, 9, 0, 0);
+        Check(HolidayCalendar.IsHoliday(nationalDay) && HolidayCalendar.HolidayName(nationalDay) == "国庆节",
+            "HolidayCalendar identifies statutory holiday");
+        var dndAgenda = new Agenda(new InMemoryAgendaStore());
+        var holId = dndAgenda.Save(null, "节假日免打扰校验", nationalDay, true);
+        var dndPolicy = new ReminderPolicy { HolidayDoNotDisturb = true };
+        Check(DeliverWithPolicy(dndAgenda, nationalDay, dndPolicy).Length == 0,
+            "holiday DND suppresses reminder delivery on statutory holiday");
+        var workdayAfter = new DateTime(2026, 10, 8, 9, 0, 0);
+        Check(DeliverWithPolicy(dndAgenda, workdayAfter, dndPolicy).Single() == holId,
+            "holiday DND resumes reminder delivery on workday");
+
+        // 7. XmlPolicyStore 独立持久化与预设解析校验
+        var policyPath = Path.Combine(root, "reminder-policy.xml");
+        var policyStore = new XmlPolicyStore(policyPath);
+        policyStore.Save(new ReminderPolicy
+        {
+            StartupCatchup = false,
+            AutoCloseNormal = false,
+            NormalAutoCloseSeconds = 45,
+            ImportantRepeatMinutes = 20,
+            HolidayDoNotDisturb = true,
+            SnoozePresetsMinutes = ReminderPolicy.ParseSnoozePresets("5, 30, 120")
+        });
+        var loadedPolicy = new XmlPolicyStore(policyPath).Load();
+        Check(!loadedPolicy.StartupCatchup && !loadedPolicy.AutoCloseNormal && loadedPolicy.NormalAutoCloseSeconds == 45
+            && loadedPolicy.ImportantRepeatMinutes == 20 && loadedPolicy.HolidayDoNotDisturb
+            && loadedPolicy.SnoozePresetsMinutes.SequenceEqual(new[] { 5, 30, 120 }),
+            "XmlPolicyStore persists and reloads all reminder policy settings independently");
+
+        // 8. 交互式 Toast 提醒卡片与 ReminderSettings.xaml 控件及离屏预览验证
+        string snoozedId = null;
+        int snoozedMin = 0;
+        string completedId = null;
+        var cardEntry = new Entry
+        {
+            Id = "toast-1",
+            Title = "评审第二阶段提醒延时卡片",
+            Category = "产品",
+            At = new DateTime(2026, 12, 8, 15, 0, 0),
+            Reminder = true,
+            Important = true,
+            ColorTag = "coral"
+        };
+        var defaultPolicy = ReminderPolicy.CreateDefault();
+        var card = Toast.BuildReminderCard(
+            cardEntry,
+            defaultPolicy,
+            (id, min) => { snoozedId = id; snoozedMin = min; },
+            id => { completedId = id; },
+            null);
+        var cardButtons = FindVisualButtons(card);
+        var btn15 = cardButtons.Single(b => b.Tag is int && (int)b.Tag == 15);
+        var btnComplete = cardButtons.Single(b => String.Equals(Convert.ToString(b.Tag), "complete", StringComparison.Ordinal));
+        btn15.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        btnComplete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(snoozedId == "toast-1" && snoozedMin == 15 && completedId == "toast-1",
+            "interactive Toast card wires snooze preset and complete callbacks");
+        Snapshot(card, Path.Combine(outDir, "toast-preview.png"), 348, 160);
+
+        var settingsPage = Layouts.Load("ReminderSettings.xaml");
+        Check(settingsPage.FindName("StartupCatchupInput") != null
+            && settingsPage.FindName("AutoCloseNormalInput") != null
+            && settingsPage.FindName("AutoCloseSecondsInput") != null
+            && settingsPage.FindName("HolidayDndInput") != null
+            && settingsPage.FindName("ImportantIntervalInput") != null
+            && settingsPage.FindName("SnoozePresetsInput") != null
+            && settingsPage.FindName("SavePolicyButton") != null,
+            "ReminderSettings.xaml exposes all policy controls");
+        ((CheckBox)settingsPage.FindName("StartupCatchupInput")).IsChecked = true;
+        ((CheckBox)settingsPage.FindName("AutoCloseNormalInput")).IsChecked = true;
+        ((TextBox)settingsPage.FindName("AutoCloseSecondsInput")).Text = "60";
+        ((TextBox)settingsPage.FindName("ImportantIntervalInput")).Text = "15";
+        ((TextBox)settingsPage.FindName("SnoozePresetsInput")).Text = "5, 15, 60";
+        Snapshot(settingsPage, Path.Combine(outDir, "settings-preview.png"), 470, 505);
+    }
+
+    static List<Button> FindVisualButtons(DependencyObject root)
+    {
+        var results = new List<Button>();
+        if (root == null) return results;
+        var btn = root as Button;
+        if (btn != null) results.Add(btn);
+        var panel = root as Panel;
+        if (panel != null)
+        {
+            foreach (var child in panel.Children.OfType<DependencyObject>())
+                results.AddRange(FindVisualButtons(child));
+        }
+        var decorator = root as Decorator;
+        if (decorator != null && decorator.Child != null)
+            results.AddRange(FindVisualButtons(decorator.Child));
+        var contentCtrl = root as ContentControl;
+        if (contentCtrl != null && contentCtrl.Content is DependencyObject)
+            results.AddRange(FindVisualButtons((DependencyObject)contentCtrl.Content));
+        return results;
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -347,6 +525,7 @@ class Verify
             VerifyRecurrenceAndOverrides(args[0]);
             VerifyTeamAndTransfer(args[0]);
             VerifyNaturalTimeAndMetadata(args[0]);
+            VerifySnoozeAndReminderPolicy(args[0], args[1]);
 
             // WPF UI, DeskList, CaptureDialog, Category/Search, and Offscreen Snapshots
             var sample = new Agenda(Path.Combine(args[0], "sample.xml"));

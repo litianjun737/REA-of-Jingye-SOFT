@@ -25,8 +25,10 @@ namespace Shixu
         static readonly CultureInfo Zh = CultureInfo.GetCultureInfo("zh-CN");
 
         readonly Agenda agenda;
+        readonly IReminderPolicyStore policyStore;
         readonly DispatcherTimer timer = new DispatcherTimer();
         public readonly Grid Page;
+        ReminderPolicy policy;
         DateTime day = DateTime.Today;
         string view = "day";
         string selectedCategory = "";
@@ -47,9 +49,11 @@ namespace Shixu
             return new TextBlock { Text = content, FontSize = size, Foreground = color, VerticalAlignment = VerticalAlignment.Center };
         }
 
-        public Planner(Agenda agenda)
+        public Planner(Agenda agenda, IReminderPolicyStore policyStore = null)
         {
             this.agenda = agenda;
+            this.policyStore = policyStore ?? new InMemoryReminderPolicyStore();
+            this.policy = this.policyStore.Load();
             Title = "时序 · 本地日程簿";
             Width = 960; Height = 665; MinWidth = 770; MinHeight = 510;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -94,13 +98,14 @@ namespace Shixu
                 if (capture.ShowDialog() == true) Pick("pending", day);
             };
             Find<Button>("Export").Click += delegate { ExportBackup(); };
+            Find<Button>("ReminderSettings").Click += delegate { OpenReminderSettings(); };
             Find<Button>("Dismiss").Click += delegate { Find<Border>("Notice").Visibility = Visibility.Collapsed; };
 
             WireQuickCapture();
 
             timer.Interval = TimeSpan.FromSeconds(1);
-            timer.Tick += delegate { CheckDue(); };
-            Loaded += delegate { CheckDue(); timer.Start(); };
+            timer.Tick += delegate { CheckDue(false); };
+            Loaded += delegate { CheckDue(true); timer.Start(); };
             Closed += delegate { timer.Stop(); if (desk != null) desk.Close(); };
             Paint();
         }
@@ -425,7 +430,38 @@ namespace Shixu
             Find<Border>("Notice").Visibility = Visibility.Visible;
         }
 
-        void CheckDue()
+        void OpenReminderSettings()
+        {
+            var dialog = new ReminderSettingsDialog(policyStore, Page.Resources);
+            if (!dialog.ShowDialog(this)) return;
+            policy = dialog.SavedPolicy;
+            string dnd = policy.HolidayDoNotDisturb ? "节假日免打扰已开启" : "节假日免打扰关闭";
+            Warn("已更新提醒策略：" + dnd + " · 重要追提醒 "
+                + (policy.ImportantRepeatMinutes > 0 ? policy.ImportantRepeatMinutes + " 分钟" : "关闭"));
+        }
+
+        void SnoozeFromToast(string entryId, int minutes)
+        {
+            try
+            {
+                DateTime target = agenda.Snooze(entryId, TimeSpan.FromMinutes(minutes), DateTime.Now);
+                Warn("已延时 " + ReminderPolicy.FormatMinutesLabel(minutes) + "，将于 " + target.ToString("HH:mm") + " 再次提醒");
+                Paint();
+            }
+            catch (Exception ex) { Warn("延时失败：" + ex.Message); }
+        }
+
+        void CompleteFromToast(string entryId)
+        {
+            try
+            {
+                agenda.Complete(entryId, true, DateTime.Now);
+                Paint();
+            }
+            catch (Exception ex) { Warn("标记完成失败：" + ex.Message); }
+        }
+
+        void CheckDue(bool isStartup = false)
         {
             string shown = null;
             bool hadPendingSave = agenda.HasPendingSave;
@@ -437,12 +473,14 @@ namespace Shixu
                     lastDay = DateTime.Today;
                     Paint();
                 }
-                agenda.DeliverDue(DateTime.Now, due =>
+                agenda.DeliverDue(DateTime.Now, policy, due =>
                 {
-                    string message = "日程提醒  ·  " + String.Join("、", due.Select(e => e.Title));
-                    Toast.Show(message);
-                    shown = message;
-                });
+                    foreach (var item in due)
+                    {
+                        Toast.ShowReminder(item, policy, SnoozeFromToast, CompleteFromToast);
+                    }
+                    shown = "日程提醒  ·  " + String.Join("、", due.Select(e => e.Title));
+                }, isStartup);
                 if (shown != null)
                 {
                     Warn(shown);

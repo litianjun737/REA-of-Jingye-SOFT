@@ -1,0 +1,42 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F3F6FA" TextElement.FontFamily="Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#18293A" TextElement.FontSize="14">
+ <StackPanel Margin="26,22">
+  <TextBlock Text="提醒与投递策略" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,6"/>
+  <TextBlock Text="策略独立保存，不污染日程条目数据。" Foreground="#526D80" FontSize="12" Margin="0,0,0,16"/>
+
+  <Border Background="White" CornerRadius="10" BorderBrush="#CEDBE5" BorderThickness="1" Padding="14,12" Margin="0,0,0,12">
+   <StackPanel>
+    <TextBlock Text="本地投递行为" FontSize="13" FontWeight="SemiBold" Foreground="#49667D" Margin="0,0,0,10"/>
+    <CheckBox Name="StartupCatchupInput" Content="软件启动时补发离线期间错过的提醒" Margin="0,0,0,10" VerticalContentAlignment="Center"/>
+    <DockPanel Margin="0,0,0,10" LastChildFill="False">
+     <CheckBox Name="AutoCloseNormalInput" Content="普通提醒自动关闭（重要事项始终常驻）" VerticalAlignment="Center" VerticalContentAlignment="Center"/>
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+      <TextBox Name="AutoCloseSecondsInput" Width="56" Height="28" Padding="6,3" BorderBrush="#91A9BA" VerticalContentAlignment="Center" AutomationProperties.Name="普通提醒自动关闭秒数"/>
+      <TextBlock Text="秒" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#526D80"/>
+     </StackPanel>
+    </DockPanel>
+    <CheckBox Name="HolidayDndInput" Content="节假日免打扰（内置法定节假日暂停提醒弹窗）" VerticalContentAlignment="Center"/>
+   </StackPanel>
+  </Border>
+
+  <Border Background="White" CornerRadius="10" BorderBrush="#CEDBE5" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
+   <StackPanel>
+    <TextBlock Text="追提醒与延时预设" FontSize="13" FontWeight="SemiBold" Foreground="#49667D" Margin="0,0,0,10"/>
+    <DockPanel Margin="0,0,0,10" LastChildFill="False">
+     <TextBlock Text="重要事项未完成时循环追提醒间隔（0 为关闭）" VerticalAlignment="Center"/>
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+      <TextBox Name="ImportantIntervalInput" Width="56" Height="28" Padding="6,3" BorderBrush="#91A9BA" VerticalContentAlignment="Center" AutomationProperties.Name="重要事项追提醒间隔分钟"/>
+      <TextBlock Text="分钟" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#526D80"/>
+     </StackPanel>
+    </DockPanel>
+    <Label Target="{Binding ElementName=SnoozePresetsInput}" Content="提醒卡片延时（Snooze）快捷预设（分钟，逗号分隔，最多 5 项）" Padding="0,0,0,5" FontSize="13"/>
+    <TextBox Name="SnoozePresetsInput" Padding="7,5" Height="32" BorderBrush="#91A9BA" AutomationProperties.Name="延时预设分钟"/>
+   </StackPanel>
+  </Border>
+
+  <TextBlock Name="PolicyErrorText" MinHeight="22" Foreground="#9F3A28" Margin="0,2,0,8" TextWrapping="Wrap"/>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+   <Button Content="取消" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
+   <Button Name="SavePolicyButton" Content="保存策略" IsDefault="True" Background="#0B607E" Foreground="White" Padding="16,7"/>
+  </StackPanel>
+ </StackPanel>
+</Grid>

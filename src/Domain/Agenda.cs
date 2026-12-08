@@ -198,7 +198,10 @@ namespace Shixu
             }
 
             if (e.At != normalizedAt || e.Reminder != reminder || e.Unscheduled != unscheduled)
+            {
                 e.Notified = false;
+                e.LastRemindedAt = DateTime.MinValue;
+            }
 
             e.Unscheduled = unscheduled;
             e.Title = title.Trim();
@@ -208,6 +211,7 @@ namespace Shixu
             e.BaseAt = DateTime.MinValue;
             e.Reminder = reminder;
             if (important.HasValue) e.Important = important.Value;
+            if (!e.Important) e.LastRemindedAt = DateTime.MinValue;
             if (colorTag != null) e.ColorTag = AgendaValidator.NormalizeColorTag(colorTag);
             else if (e.ColorTag == null) e.ColorTag = "";
             e.Recurrence = normalizedRule;
@@ -285,9 +289,40 @@ namespace Shixu
             if (entry.BaseAt == DateTime.MinValue)
                 entry.BaseAt = DateTime.SpecifyKind(entry.At, DateTimeKind.Unspecified);
             if (entry.At != normalizedNewAt)
+            {
                 entry.Notified = false;
+                entry.LastRemindedAt = DateTime.MinValue;
+            }
             entry.At = normalizedNewAt;
             Commit(nextItems, nextCompletions);
+        }
+
+        /// <summary>
+        /// 延时提醒（Snooze）：推迟当前提醒时刻并重新武装提醒。
+        /// 对周期条目保留原 BaseAt 锚点，确保完成或跳过本期后仍回到原周期规律。
+        /// </summary>
+        public DateTime Snooze(string id, TimeSpan delay, DateTime? asOf = null)
+        {
+            if (delay <= TimeSpan.Zero || delay > TimeSpan.FromDays(30))
+                throw new ArgumentException("延时时长必须在 1 分钟至 30 天之间。");
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            if (entry.Completed)
+                throw new InvalidOperationException("已完成的条目不支持延时提醒。");
+
+            DateTime baseNow = DateTime.SpecifyKind(asOf.HasValue ? asOf.Value : DateTime.Now, DateTimeKind.Unspecified);
+            DateTime target = baseNow.Add(delay);
+            if (entry.IsRecurring && entry.BaseAt == DateTime.MinValue)
+                entry.BaseAt = DateTime.SpecifyKind(entry.At, DateTimeKind.Unspecified);
+
+            entry.At = target;
+            entry.Unscheduled = false;
+            entry.Reminder = true;
+            entry.Notified = false;
+            entry.LastRemindedAt = DateTime.MinValue;
+            Commit(nextItems, nextCompletions);
+            return target;
         }
 
         /// <summary>跳过本期：推进到下一周期并清空单次覆写与团队当期进度，但不计入完成历史。</summary>
@@ -303,6 +338,7 @@ namespace Shixu
             entry.At = RecurrenceCalculator.AdvanceAfterCompletion(seriesSlot, entry.Recurrence, asOf);
             entry.BaseAt = DateTime.MinValue;
             entry.Notified = false;
+            entry.LastRemindedAt = DateTime.MinValue;
             entry.Completed = false;
             if (entry.IsTeamAssigned) entry.Assignment.ResetProgress();
             Commit(nextItems, nextCompletions);
@@ -334,6 +370,7 @@ namespace Shixu
             entry.At = nextAt;
             entry.BaseAt = DateTime.MinValue;
             entry.Notified = false;
+            entry.LastRemindedAt = DateTime.MinValue;
             entry.Completed = false;
         }
 
@@ -346,6 +383,7 @@ namespace Shixu
             if (!entry.IsRecurring)
             {
                 entry.Completed = completed;
+                if (!completed) entry.LastRemindedAt = DateTime.MinValue;
                 // 保持团队指派状态与条目完成态一致：取消完成重置全部成员；整体完成补齐成员进度。
                 if (entry.IsTeamAssigned)
                 {
@@ -437,11 +475,52 @@ namespace Shixu
 
         public void DeliverDue(DateTime now, Action<IReadOnlyList<Entry>> show)
         {
-            var due = items.Where(e => e.IsDue(now)).OrderBy(e => e.At).ToList();
+            DeliverDue(now, null, show, false);
+        }
+
+        /// <summary>
+        /// 策略化到点投递：支持节假日免打扰、启动补发开关、重要事项间隔追提醒，
+        /// 并严格维持 At-least-once（先展示成功，再落盘确认，写盘失败下次仅重试落盘不重弹）。
+        /// </summary>
+        public void DeliverDue(DateTime now, ReminderPolicy policy, Action<IReadOnlyList<Entry>> show, bool isStartup = false)
+        {
+            DateTime normalizedNow = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+
+            if (policy != null && policy.HolidayDoNotDisturb && HolidayCalendar.IsHoliday(normalizedNow))
+            {
+                if (notificationsNeedSave) Commit(items, completions);
+                return;
+            }
+
+            if (isStartup && policy != null && !policy.StartupCatchup)
+            {
+                var missed = items.Where(e => e.IsDue(normalizedNow)).ToList();
+                if (missed.Count > 0)
+                {
+                    foreach (var e in missed)
+                    {
+                        e.Notified = true;
+                        e.LastRemindedAt = normalizedNow;
+                    }
+                    notificationsNeedSave = true;
+                }
+                if (notificationsNeedSave) Commit(items, completions);
+                return;
+            }
+
+            int repeatMinutes = policy != null ? policy.ImportantRepeatMinutes : 0;
+            var due = items
+                .Where(e => e.IsDue(normalizedNow) || e.IsFollowUpDue(normalizedNow, repeatMinutes))
+                .OrderBy(e => e.At)
+                .ToList();
             if (due.Count > 0)
             {
                 show(due.Select(e => e.Copy()).ToList().AsReadOnly());
-                foreach (var e in due) e.Notified = true;
+                foreach (var e in due)
+                {
+                    e.Notified = true;
+                    e.LastRemindedAt = normalizedNow;
+                }
                 // 弹窗成功后内存记账；若落盘失败，下次调用只重试保存不重复弹窗。
                 notificationsNeedSave = true;
             }

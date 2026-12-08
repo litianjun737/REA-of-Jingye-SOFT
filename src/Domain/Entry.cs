@@ -21,6 +21,7 @@ namespace Shixu
         public string ColorTag { get; set; }
         public bool Completed { get; set; }
         public bool Notified { get; set; }
+        public DateTime LastRemindedAt { get; set; }
         public bool Unscheduled { get; set; }
         public RecurrenceRule Recurrence { get; set; }
         public TeamAssignment Assignment { get; set; }
@@ -53,6 +54,15 @@ namespace Shixu
         public bool IsDue(DateTime now)
         {
             return !Unscheduled && !Completed && Reminder && !Notified && At <= now;
+        }
+
+        /// <summary>重要事项追提醒判断：首次提醒后未完成时，按策略间隔再次触发。</summary>
+        public bool IsFollowUpDue(DateTime now, int repeatMinutes)
+        {
+            if (repeatMinutes <= 0 || Unscheduled || Completed || !Reminder || !Important || !Notified || At > now)
+                return false;
+            DateTime anchor = LastRemindedAt == DateTime.MinValue ? At : LastRemindedAt;
+            return anchor.AddMinutes(repeatMinutes) <= now;
         }
 
         public Entry Copy()
