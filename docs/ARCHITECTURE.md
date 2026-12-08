@@ -1,0 +1,137 @@
+# 「时序」桌面日程管理软件架构与数据模型规范
+
+> 本文档作为仓库内**单一事实源（Source of Truth）**，汇总实体关系、提醒与周期状态机、跨窗口共享写路径、分层代码结构、存储抽象及团队指派规则。竞品界面实测补充见 [COMPETITOR_ANALYSIS_3.4.2.1.md](COMPETITOR_ANALYSIS_3.4.2.1.md)；所有结论按 [AGENTS.md](../AGENTS.md) 严格标明证据来源。
+
+---
+
+## 1. 证据分层矩阵
+
+| 能力域 | 敬业签原版 3.4.2.1 | 概念模型（`research/verify-model.mjs` SQLite） | 「时序」原型（`src/` C# 5.0 / WPF） |
+| --- | --- | --- | --- |
+| 界面功能块与数据域边界 | ✅ 2026-12-08 脱敏录屏实测（见 [竞品分析](COMPETITOR_ANALYSIS_3.4.2.1.md)） | ✅ 内存 SQLite 关系验通过 | ✅ 聚焦核心日程域，剔除外围杂项 |
+| 单次提醒改期与重开去重 | 待受控实测（清单见 [orig-3.4.2.1-experiment-checklist.md](orig-3.4.2.1-experiment-checklist.md)） | ✅ 内存 SQLite 验通过 | ✅ `Verify.cs` 实机通过 |
+| 弹窗前崩溃防漏提醒（At-least-once） | 待受控实测 | ✅ 投递日志去重验通过 | ✅ `DeliverDue` 先展示后原子落盘 |
+| 主窗口与桌面浮窗共享条目 ID | 录屏可见「云游」浮窗入口；写入联动待实测 | ✅ `desk_pins` 引用同一 `entry_id` | ✅ `Planner` 与 `DeskList` 共享 `Agenda` |
+| 个人周期事项（公历 + 农历 + 历史 + 撤回 + 跳过本期） | 录屏印证「活跃条目 + 独立时间轴/完成历史」结构；细节待实测 | ✅ 共享 `tests/spec-vectors.json` | ✅ `Recurrence.cs` + `CompletionRecord` + `SkipOccurrence` |
+| 单次实例改期覆写（仅改本次） | 待受控实测 | ✅ `occurrences` 覆写记录 | ✅ `Entry.BaseAt` + `RescheduleOccurrence` |
+| 分类隔离与快捷搜索 | 录屏实测多分类页签 + 独立全局搜索窗 | ✅ `categories` 外键隔离 | ✅ `Entry.Category` + `Agenda.Search` |
+| 团队指派（任一完成 / 全员完成） | 官方手册已载明规则 | ✅ SQLite 成员聚合验通过 | ✅ `TeamAssignment.cs` + 周期重置 + 成员胶囊 + 主框同步 |
+| 导入导出与跨存储迁移 | 手册支持导出/云同步 | ✅ `tests/spec-vectors.json` 共用 | ✅ `AgendaTransfer.cs`（MD/JSON）+ `tools/migrate-xml-sqlite.mjs` |
+| 本地物理存储格式 | 设置实测默认路径 `%AppData%\jingyeqian`；3 份 `.jyq` 非标准 SQLite 头 | 内存 SQLite（关系验证） | `IAgendaStore` → `XmlAgendaStore`（兼容 v1–v4 XML）+ SQLite 桥接 |
+
+---
+
+## 2. 实体关系图（ER Diagram）
+
+```mermaid
+erDiagram
+    CATEGORY ||--o{ ENTRY : groups
+    ENTRY ||--o| RECURRENCE_RULE : defines
+    ENTRY ||--o{ COMPLETION_RECORD : logs
+    ENTRY ||--o{ DELIVERY_ATTEMPT : triggers
+    ENTRY ||--o{ TEAM_ASSIGNMENT : assigns
+    ENTRY ||--o{ DESK_VIEW_REF : pins
+
+    CATEGORY {
+        string name PK
+    }
+    ENTRY {
+        string id PK
+        string title
+        string category FK
+        datetime at
+        datetime base_at
+        bool reminder
+        bool completed
+        bool notified
+        bool unscheduled
+    }
+    RECURRENCE_RULE {
+        string frequency
+        int interval
+        int anchor_day
+        string calendar
+    }
+    COMPLETION_RECORD {
+        string id PK
+        string entry_id FK
+        string title_snapshot
+        string category_snapshot
+        datetime scheduled_at
+        datetime series_slot_at
+        bool was_overridden
+        datetime completed_at
+        datetime advanced_to_at
+        bool previous_notified
+        string completed_by
+    }
+    TEAM_ASSIGNMENT {
+        string entry_id FK
+        string member_id
+        string completion_mode
+        bool member_completed
+    }
+```
+
+---
+
+## 3. 周期实例、跳过、提醒投递与完成撤回状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending : 新建排期条目
+    Pending --> Pending : 改期 / 单次实例覆写 (BaseAt留存, Notified=false)
+    Pending --> Pending : 跳过本期 SkipOccurrence (推进至下期, 不写CompletionRecord, 重置团队进度)
+    Pending --> Delivering : At <= Now 且 Reminder=true 且 !Notified
+    Delivering --> Pending : 弹窗显示失败 (磁盘保持未提醒，重开补发)
+    Delivering --> NotifiedPendingSave : 弹窗成功打开 (内存 Notified=true)
+    NotifiedPendingSave --> Notified : 原子落盘成功 (HasPendingSave=false)
+    NotifiedPendingSave --> NotifiedPendingSave : 写盘失败 (下次 Tick 仅重试落盘不重弹)
+
+    Pending --> CompletedOneOff : 单次条目勾选完成 (团队非周期同步成员态)
+    Notified --> CompletedOneOff : 单次条目勾选完成
+    CompletedOneOff --> Pending : 取消勾选恢复待办 (同步重置成员态)
+
+    Pending --> AdvancedNext : 周期条目完成本期 (写入 CompletionRecord + 推进下期)
+    Notified --> AdvancedNext : 周期条目完成本期 (按 BaseAt 或 At 推进 + 过期追平)
+    AdvancedNext --> Pending : 周期保持活跃 (BaseAt清空, Notified=false, 团队成员重置)
+    AdvancedNext --> RollbackPrev : 撤回最近一期完成 (且未被手动改期)
+    RollbackPrev --> Pending : 恢复 ScheduledAt / BaseAt / PreviousNotified
+```
+
+### 关键不变量
+1. **单次实例改期覆写**：`RescheduleOccurrence(id, newAt)` 将原排期槽位暂存于 `Entry.BaseAt`，当前显示与提醒按 `Entry.At` 生效；完成或跳过本期后以 `BaseAt` 为基准计算下一期，随后清空 `BaseAt`，使后续周期自动回到原规律。
+2. **跳过本期不污染完成历史**：`SkipOccurrence(id, asOf)` 推进到下一期、清空 `BaseAt`、重置 `Notified` 与团队成员当期进度，但**不产生** `CompletionRecord`。
+3. **非周期团队条目状态一致性**：`Complete(id, completed)` 与 `CompleteMember(...)` 共同维护 `entry.Completed == entry.Assignment.IsSatisfied()`，避免勾选主框与成员进度胶囊出现矛盾态。
+4. **原子保存与旧版兼容**：`SaveWithAssignment` 在单次 `Commit` 中完成条目与指派写入；`XmlAgendaStore` 兼容读取 v1 `<ArrayOfEntry>`（包括早期平表扩展字段）并无损保留条目 ID，写入时升级为 v4 `<AgendaBook>`。
+
+---
+
+## 4. 高内聚、低耦合的分层目录结构
+
+```mermaid
+flowchart LR
+    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · EditorDialog · DeskList<br/>CaptureDialog · Toast · Labels · Layouts · Palette"]
+    APP --> STOR["src/Storage/<br/>XmlAgendaStore"]
+    PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment<br/>CompletionRecord · AgendaValidator<br/>IAgendaStore · Agenda · AgendaTransfer"]
+    PRES --> CAP["src/Capture/<br/>TodoExtractor"]
+    STOR --> DOM
+```
+
+| 目录 / 文件 | 单一职责 | 依赖方向 |
+| --- | --- | --- |
+| `src/Domain/Entry.cs` | 条目实体与自身到期/状态判断 | 无外部依赖 |
+| `src/Domain/Recurrence.cs` | 公历/农历周期规则与无上限锚点推算 | 仅 `.NET BCL` |
+| `src/Domain/TeamAssignment.cs` | 团队指派模式（`Single/Any/All`）与成员进度聚合 | 仅 `.NET BCL` |
+| `src/Domain/CompletionRecord.cs` | 完成历史快照与 `AgendaBook` 聚合根 | `Entry` |
+| `src/Domain/IAgendaStore.cs` | 存取边界接口与 `InMemoryAgendaStore` | `AgendaBook` |
+| `src/Domain/AgendaValidator.cs` | 集中式加载/合并数据校验与规范化 | `Domain` 实体 |
+| `src/Domain/Agenda.cs` | 核心领域服务（增删改、覆写、跳过、完成/撤回、团队、搜索、投递） | `Domain` 内部 |
+| `src/Domain/AgendaTransfer.cs` | Markdown / JSON 导出与跨存储迁移 | `Domain` 内部 |
+| `src/Storage/XmlAgendaStore.cs` | 唯一文件 IO 层（v1–v4 XML 读写、刷盘原子替换） | 依赖 `Domain` |
+| `src/Capture/TodoExtractor.cs` | 自由文本待办候选切分（纯函数） | 无 |
+| `src/Presentation/` | WPF 视图层；窗口间零互相引用，共用 `Layouts`/`Palette`/`Labels` | 依赖 `Domain`、`Capture` |
+| `src/App.cs` | 进程入口与互斥锁 | 组合根 |
+| `tests/Verify.cs` + `build.ps1` | Windows 原生 `csc.exe` 递归编译、62 项综合验证与 3 张离屏快照 | Windows .NET Framework / WPF |
+| `tests/CoreTests/` + `tests/spec-vectors.json` | 跨平台核心层测试与共享规范向量 | .NET SDK |
+| `research/verify-model.mjs` + `tools/migrate-xml-sqlite.mjs` | SQLite 概念模型验证与 XML↔SQLite 无损迁移桥接 | Node.js 22+ |

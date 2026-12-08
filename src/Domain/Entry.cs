@@ -1,54 +1,64 @@
 using System;
+using System.Xml.Serialization;
 
 namespace Shixu
 {
     /// <summary>
-    /// 一条日程记录：一次性条目，或系列中的某一期。
-    /// 字段即 XML 结构，改名会破坏旧文件兼容；缺省值必须保持"一次性条目"语义。
+    /// 日程条目实体：支持一次性待办、未排期条目、公历/农历周期模板与团队指派。
+    /// 保留与 v1 ArrayOfEntry XML 兼容的基础字段名。
     /// </summary>
     public class Entry
     {
+        public const string DefaultCategory = "默认";
+
         public string Id { get; set; }
         public string Title { get; set; }
+        public string Category { get; set; }
         public DateTime At { get; set; }
+        public DateTime BaseAt { get; set; }
         public bool Reminder { get; set; }
         public bool Completed { get; set; }
         public bool Notified { get; set; }
         public bool Unscheduled { get; set; }
-        public bool Skipped { get; set; }
-        public string SeriesId { get; set; }
-        public string Repeat { get; set; }
-        public DateTime Slot { get; set; }
+        public RecurrenceRule Recurrence { get; set; }
+        public TeamAssignment Assignment { get; set; }
 
-        public bool IsSeries
+        [XmlIgnore]
+        public bool IsRecurring
         {
-            get { return !String.IsNullOrEmpty(SeriesId); }
+            get { return !Unscheduled && Recurrence != null && Recurrence.IsActive; }
+        }
+
+        [XmlIgnore]
+        public bool HasOccurrenceOverride
+        {
+            get { return IsRecurring && BaseAt != DateTime.MinValue; }
+        }
+
+        [XmlIgnore]
+        public bool IsTeamAssigned
+        {
+            get { return Assignment != null && Assignment.IsActive; }
+        }
+
+        [XmlIgnore]
+        public string EffectiveCategory
+        {
+            get { return String.IsNullOrWhiteSpace(Category) ? DefaultCategory : Category.Trim(); }
         }
 
         /// <summary>到期判断只看本条自身字段，不依赖日程簿。</summary>
         public bool IsDue(DateTime now)
         {
-            return !Unscheduled && !Completed && !Skipped && Reminder && !Notified && At <= now;
+            return !Unscheduled && !Completed && Reminder && !Notified && At <= now;
         }
 
         public Entry Copy()
         {
-            return (Entry)MemberwiseClone();
-        }
-
-        /// <summary>按模板复制出某一期：保留系列、规则与时刻，重置完成与投递状态。</summary>
-        public static Entry NextOf(Entry template, DateTime slot)
-        {
-            return new Entry
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                Title = template.Title,
-                SeriesId = template.SeriesId,
-                Repeat = template.Repeat,
-                Slot = slot.Date,
-                At = DateTime.SpecifyKind(slot.Date + template.At.TimeOfDay, DateTimeKind.Unspecified),
-                Reminder = template.Reminder
-            };
+            var copy = (Entry)MemberwiseClone();
+            if (copy.Recurrence != null) copy.Recurrence = copy.Recurrence.Copy();
+            if (copy.Assignment != null) copy.Assignment = copy.Assignment.Copy();
+            return copy;
         }
     }
 }

@@ -2,13 +2,12 @@ using System.Windows.Media;
 
 namespace Shixu
 {
-    /// <summary>代码绘制的界面色，与 XAML 里的视觉规范对齐，避免十六进制散落在各窗口。</summary>
+    /// <summary>代码绘制的界面色板，与 XAML 视觉规范对齐，避免十六进制颜色散落在各窗口。</summary>
     public static class Palette
     {
         public static readonly Brush Ink = Of("#172D40");
         public static readonly Brush Muted = Of("#526D80");
         public static readonly Brush Done = Of("#54697B");
-        public static readonly Brush Skipped = Of("#7E8F9C");
         public static readonly Brush Stamp = Of("#375971");
         public static readonly Brush Divider = Of("#DFE7EE");
         public static readonly Brush Accent = Of("#0B607E");
@@ -23,6 +22,10 @@ namespace Shixu
         public static readonly Brush ToastText = Of("#F2FAFF");
         public static readonly Color DeskSurface = Color.FromRgb(23, 38, 54);
         public static readonly Brush DeskText = Of("#D3E8F5");
+        public static readonly Brush MemberDoneBg = Of("#D8F1F5");
+        public static readonly Brush MemberDoneFg = Of("#0B607E");
+        public static readonly Brush MemberTodoBg = Of("#EEF3F7");
+        public static readonly Brush MemberTodoFg = Of("#3E5669");
         public static readonly Brush Clear = Brushes.Transparent;
 
         public static Brush Of(string value)

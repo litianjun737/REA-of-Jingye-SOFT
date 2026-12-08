@@ -5,18 +5,30 @@ using System.Linq;
 namespace Shixu
 {
     /// <summary>
-    /// 日程领域：系列展开、投递策略与编辑动作。
-    /// 只管规则，不接触文件、界面或时间以外的运行环境。
+    /// 日程领域服务：管理条目生命周期、周期推进与跳过、单次覆写、团队指派聚合、
+    /// 完成历史撤回、分类搜索与到点投递。只依赖 IAgendaStore，不接触文件或界面。
     /// </summary>
     public sealed class Agenda
     {
-        public const int HorizonDays = 7;
-        public const int BackfillDays = 30;
-        const int MaxPeriods = 400;
-
         readonly IAgendaStore store;
         List<Entry> items;
+        List<CompletionRecord> completions;
         bool notificationsNeedSave;
+
+        public IEnumerable<Entry> Items { get { return items.Select(e => e.Copy()); } }
+        public IEnumerable<CompletionRecord> Completions { get { return completions.Select(c => c.Copy()); } }
+        public bool HasPendingSave { get { return notificationsNeedSave; } }
+
+        public IEnumerable<string> Categories
+        {
+            get
+            {
+                var set = new HashSet<string>(StringComparer.Ordinal);
+                set.Add(Entry.DefaultCategory);
+                foreach (var e in items) set.Add(e.EffectiveCategory);
+                return set.OrderBy(c => c == Entry.DefaultCategory ? "" : c, StringComparer.Ordinal).ToList();
+            }
+        }
 
         public Agenda(string path) : this(new XmlAgendaStore(path)) { }
 
@@ -24,153 +36,394 @@ namespace Shixu
         {
             if (store == null) throw new ArgumentNullException("store");
             this.store = store;
-            items = store.Load() ?? new List<Entry>();
+            var book = store.Load();
+            if (book == null)
+            {
+                items = new List<Entry>();
+                completions = new List<CompletionRecord>();
+                return;
+            }
+            items = book.Entries;
+            completions = book.Completions;
+            AgendaValidator.ValidateAndNormalize(items, completions);
         }
 
-        public IEnumerable<Entry> Items
+        void Commit(List<Entry> nextItems, List<CompletionRecord> nextCompletions)
         {
-            get { return items.Select(e => e.Copy()); }
-        }
-
-        void Commit(List<Entry> next)
-        {
-            store.Save(next);
-            items = next;
+            var book = new AgendaBook
+            {
+                Version = AgendaBook.CurrentVersion,
+                Entries = nextItems,
+                Completions = nextCompletions
+            };
+            store.Save(book);
+            items = nextItems;
+            completions = nextCompletions;
             notificationsNeedSave = false;
         }
 
-        /// <summary>按系列补齐到 today+HorizonDays 的当期实例，已存在的期直接跳过。</summary>
-        public void EnsureOccurrences(DateTime now)
+        static Entry FindEntry(List<Entry> list, string id)
         {
-            var today = now.Date;
-            var horizon = today.AddDays(HorizonDays);
-            var floor = today.AddDays(-BackfillDays);
-            var next = items.Select(e => e.Copy()).ToList();
-            bool changed = false;
-            foreach (var series in next.Where(e => e.IsSeries).GroupBy(e => e.SeriesId).ToList())
-            {
-                var first = series.OrderBy(e => e.Slot).First();
-                var anchor = series.OrderByDescending(e => e.Slot).First();
-                // 规则以最近一期为准：清空最近一期的重复即停用整个系列。
-                if (!Recurrence.IsRepeat(anchor.Repeat)) continue;
-                var start = first.Slot == DateTime.MinValue ? first.At.Date : first.Slot.Date;
-                var known = new HashSet<DateTime>(series.Select(e => e.Slot.Date));
-                for (int index = 1; index < MaxPeriods; index++)
-                {
-                    var slot = Recurrence.SlotAt(start, anchor.Repeat, index);
-                    if (slot == DateTime.MinValue || slot > horizon) break;
-                    if (known.Contains(slot)) continue;
-                    if (slot < floor) continue;
-                    next.Add(Entry.NextOf(anchor, slot));
-                    known.Add(slot);
-                    changed = true;
-                }
-            }
-            if (changed) Commit(next);
+            var found = list.SingleOrDefault(x => x.Id == id);
+            if (found == null) throw new KeyNotFoundException("未找到指定的日程条目。");
+            return found;
         }
 
-        public string Save(string id, string title, DateTime at, bool reminder, bool unscheduled = false, string repeat = null)
+        public AgendaBook ExportSnapshot()
         {
-            if (String.IsNullOrWhiteSpace(title)) throw new ArgumentException("请输入日程名称。");
-            var rule = Recurrence.IsRepeat(repeat) ? repeat : null;
-            var next = items.Select(x => x.Copy()).ToList();
-            Entry e;
-            if (id == null)
+            return new AgendaBook
             {
-                e = new Entry { Id = Guid.NewGuid().ToString("N") };
-                next.Add(e);
-                if (!unscheduled && rule != null)
+                Version = AgendaBook.CurrentVersion,
+                Entries = Items.ToList(),
+                Completions = Completions.ToList()
+            };
+        }
+
+        public int MergeFrom(AgendaBook incoming)
+        {
+            if (incoming == null) throw new ArgumentNullException("incoming");
+            var incomingEntries = incoming.Entries == null
+                ? new List<Entry>()
+                : incoming.Entries.Select(e => e == null ? null : e.Copy()).ToList();
+            var incomingCompletions = incoming.Completions == null
+                ? new List<CompletionRecord>()
+                : incoming.Completions.Select(c => c == null ? null : c.Copy()).ToList();
+            AgendaValidator.ValidateAndNormalize(incomingEntries, incomingCompletions);
+
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var existingEntryIds = new HashSet<string>(nextItems.Select(e => e.Id), StringComparer.Ordinal);
+            var existingCompIds = new HashSet<string>(nextCompletions.Select(c => c.Id), StringComparer.Ordinal);
+            int added = 0;
+
+            foreach (var e in incomingEntries)
+            {
+                if (existingEntryIds.Add(e.Id))
                 {
-                    e.SeriesId = Guid.NewGuid().ToString("N");
-                    e.Repeat = rule;
-                    e.Slot = at.Date;
+                    nextItems.Add(e);
+                    added++;
                 }
             }
-            else
+            foreach (var c in incomingCompletions)
             {
-                e = next.Single(x => x.Id == id);
-                if (e.SeriesId == null && !e.Unscheduled && rule != null)
+                if (existingCompIds.Add(c.Id))
                 {
-                    // 单条日程改为周期事项，从本条起建立系列。
-                    e.SeriesId = Guid.NewGuid().ToString("N");
-                    e.Slot = e.At.Date;
-                    e.Repeat = rule;
-                }
-                else if (e.SeriesId != null && repeat != null && rule != e.Repeat)
-                {
-                    // 只把规则变更推给本期及以后未完成的实例，已完成与过期记录保持原样。
-                    foreach (var sibling in next.Where(x => x.SeriesId == e.SeriesId && !x.Completed && x.Slot.Date >= e.Slot.Date))
-                        sibling.Repeat = rule;
+                    nextCompletions.Add(c);
+                    added++;
                 }
             }
-            if (unscheduled) { at = DateTime.MinValue; reminder = false; e.Repeat = null; e.SeriesId = null; }
-            if (e.At != at || e.Reminder != reminder) e.Notified = false;
+            if (added > 0) Commit(nextItems, nextCompletions);
+            return added;
+        }
+
+        public string Save(
+            string id,
+            string title,
+            DateTime at,
+            bool reminder,
+            bool unscheduled = false,
+            RecurrenceRule recurrence = null,
+            string category = null)
+        {
+            return SaveInternal(id, title, at, reminder, unscheduled, recurrence, category, false, TeamCompletionMode.Single, null);
+        }
+
+        /// <summary>单次原子保存条目与团队指派，避免拆成两次落盘导致中间态。</summary>
+        public string SaveWithAssignment(
+            string id,
+            string title,
+            DateTime at,
+            bool reminder,
+            bool unscheduled,
+            RecurrenceRule recurrence,
+            string category,
+            TeamCompletionMode teamMode,
+            IEnumerable<string> teamMembers)
+        {
+            return SaveInternal(id, title, at, reminder, unscheduled, recurrence, category, true, teamMode, teamMembers);
+        }
+
+        string SaveInternal(
+            string id,
+            string title,
+            DateTime at,
+            bool reminder,
+            bool unscheduled,
+            RecurrenceRule recurrence,
+            string category,
+            bool applyAssignment,
+            TeamCompletionMode teamMode,
+            IEnumerable<string> teamMembers)
+        {
+            if (String.IsNullOrWhiteSpace(title) || title.Trim().Length > 180)
+                throw new ArgumentException("日程名称请输入 1 至 180 个字符。");
+
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var e = id == null
+                ? new Entry { Id = Guid.NewGuid().ToString("N"), Category = Entry.DefaultCategory }
+                : FindEntry(nextItems, id);
+            if (id == null) nextItems.Add(e);
+
+            if (unscheduled)
+            {
+                at = DateTime.MinValue;
+                reminder = false;
+                recurrence = null;
+            }
+            var normalizedAt = DateTime.SpecifyKind(at, DateTimeKind.Unspecified);
+            RecurrenceRule normalizedRule = null;
+            if (!unscheduled && recurrence != null && recurrence.IsActive)
+            {
+                var candidate = recurrence.Copy();
+                if (candidate.AnchorDay == 0 && id != null && e.Recurrence != null
+                    && e.Recurrence.Frequency == candidate.Frequency
+                    && String.Equals(e.Recurrence.NormalizedCalendar, candidate.NormalizedCalendar, StringComparison.OrdinalIgnoreCase)
+                    && e.At.Date == normalizedAt.Date)
+                {
+                    candidate.AnchorDay = e.Recurrence.AnchorDay;
+                }
+                normalizedRule = RecurrenceRule.Normalize(candidate, normalizedAt);
+            }
+
+            if (applyAssignment)
+            {
+                e.Assignment = TeamAssignment.Normalize(teamMode, teamMembers, e.Assignment);
+            }
+
+            if (e.At != normalizedAt || e.Reminder != reminder || e.Unscheduled != unscheduled)
+                e.Notified = false;
+
             e.Unscheduled = unscheduled;
             e.Title = title.Trim();
-            e.At = DateTime.SpecifyKind(at, DateTimeKind.Unspecified);
+            if (category != null) e.Category = AgendaValidator.NormalizeCategory(category, false);
+            else if (String.IsNullOrWhiteSpace(e.Category)) e.Category = Entry.DefaultCategory;
+            e.At = normalizedAt;
+            e.BaseAt = DateTime.MinValue;
             e.Reminder = reminder;
-            Commit(next);
+            e.Recurrence = normalizedRule;
+
+            if (e.IsRecurring)
+            {
+                e.Completed = false;
+            }
+            else if (applyAssignment && e.IsTeamAssigned)
+            {
+                e.Completed = e.Assignment.IsSatisfied();
+            }
+
+            Commit(nextItems, nextCompletions);
             return e.Id;
         }
 
-        public void Complete(string id, bool completed)
+        public void SetAssignment(string id, TeamCompletionMode mode, IEnumerable<string> members)
         {
-            var next = items.Select(e => e.Copy()).ToList();
-            next.Single(e => e.Id == id).Completed = completed;
-            Commit(next);
-        }
-
-        /// <summary>跳过某一期：不提示、不计入完成，但保留该期的位置，下一期照常生成。</summary>
-        public void Skip(string id, bool skipped)
-        {
-            var next = items.Select(x => x.Copy()).ToList();
-            var e = next.Single(x => x.Id == id);
-            e.Skipped = skipped;
-            if (skipped) e.Completed = false;
-            Commit(next);
-        }
-
-        /// <summary>中断系列：删除本期及以后未完成的期，并清除同系列残留规则。</summary>
-        public void StopSeries(string id)
-        {
-            var next = items.Select(x => x.Copy()).ToList();
-            var e = next.Single(x => x.Id == id);
-            if (e.SeriesId == null) return;
-            string series = e.SeriesId;
-            next.RemoveAll(x => x.SeriesId == series && x.Slot.Date >= e.Slot.Date && !x.Completed);
-            foreach (var x in next.Where(x => x.SeriesId == series)) x.Repeat = null;
-            Commit(next);
-        }
-
-        /// <summary>此后所有：改写本期及以后未完成期的标题、时刻与规则，已完成的记录保持原样。</summary>
-        public void SaveSeriesFuture(string id, string title, DateTime at, bool reminder, string repeat)
-        {
-            if (String.IsNullOrWhiteSpace(title)) throw new ArgumentException("请输入日程名称。");
-            var next = items.Select(x => x.Copy()).ToList();
-            var e = next.Single(x => x.Id == id);
-            if (e.SeriesId == null) { Save(id, title, at, reminder, false, repeat); return; }
-            var rule = Recurrence.IsRepeat(repeat) ? repeat : null;
-            foreach (var x in next.Where(x => x.SeriesId == e.SeriesId && x.Slot.Date >= e.Slot.Date && !x.Completed && !x.Skipped))
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            entry.Assignment = TeamAssignment.Normalize(mode, members, entry.Assignment);
+            if (!entry.IsRecurring && entry.IsTeamAssigned)
             {
-                x.Title = title.Trim();
-                x.Reminder = reminder;
-                x.Repeat = rule;
-                var clock = DateTime.SpecifyKind(x.Slot.Date + at.TimeOfDay, DateTimeKind.Unspecified);
-                if (x.At != clock) { x.At = clock; x.Notified = false; }
+                entry.Completed = entry.Assignment.IsSatisfied();
             }
-            Commit(next);
+            Commit(nextItems, nextCompletions);
         }
 
-        public void Capture(IEnumerable<string> titles)
+        public void CompleteMember(string id, string memberId, bool completed, DateTime? completedAt = null)
         {
-            var next = items.Select(e => e.Copy()).ToList();
+            if (String.IsNullOrWhiteSpace(memberId))
+                throw new ArgumentException("成员标识不能为空。");
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            if (!entry.IsTeamAssigned)
+                throw new InvalidOperationException("该条目未设置团队指派。");
+
+            string targetId = memberId.Trim();
+            var member = entry.Assignment.Members.SingleOrDefault(m => String.Equals(m.MemberId, targetId, StringComparison.Ordinal));
+            if (member == null)
+                throw new KeyNotFoundException("未找到指定的指派成员：" + targetId);
+
+            DateTime recordedAt = DateTime.SpecifyKind(completedAt.HasValue ? completedAt.Value : DateTime.Now, DateTimeKind.Unspecified);
+            member.Completed = completed;
+            member.CompletedAt = completed ? recordedAt : DateTime.MinValue;
+
+            if (!entry.IsRecurring)
+            {
+                entry.Completed = entry.Assignment.IsSatisfied();
+                Commit(nextItems, nextCompletions);
+                return;
+            }
+
+            if (entry.Assignment.IsSatisfied())
+            {
+                string completedBy = String.Join("、", entry.Assignment.Members.Where(m => m.Completed).Select(m => m.MemberId));
+                AdvanceRecurringEntry(entry, nextCompletions, completedAt, completedBy);
+                entry.Assignment.ResetProgress();
+            }
+            Commit(nextItems, nextCompletions);
+        }
+
+        public void RescheduleOccurrence(string id, DateTime newAt)
+        {
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            if (!entry.IsRecurring)
+                throw new InvalidOperationException("仅周期事项支持单次实例改期。");
+
+            var normalizedNewAt = DateTime.SpecifyKind(newAt, DateTimeKind.Unspecified);
+            if (entry.BaseAt == DateTime.MinValue)
+                entry.BaseAt = DateTime.SpecifyKind(entry.At, DateTimeKind.Unspecified);
+            if (entry.At != normalizedNewAt)
+                entry.Notified = false;
+            entry.At = normalizedNewAt;
+            Commit(nextItems, nextCompletions);
+        }
+
+        /// <summary>跳过本期：推进到下一周期并清空单次覆写与团队当期进度，但不计入完成历史。</summary>
+        public void SkipOccurrence(string id, DateTime? asOf = null)
+        {
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            if (!entry.IsRecurring)
+                throw new InvalidOperationException("仅周期事项支持跳过本期。");
+
+            DateTime seriesSlot = entry.HasOccurrenceOverride ? entry.BaseAt : entry.At;
+            entry.At = RecurrenceCalculator.AdvanceAfterCompletion(seriesSlot, entry.Recurrence, asOf);
+            entry.BaseAt = DateTime.MinValue;
+            entry.Notified = false;
+            entry.Completed = false;
+            if (entry.IsTeamAssigned) entry.Assignment.ResetProgress();
+            Commit(nextItems, nextCompletions);
+        }
+
+        static void AdvanceRecurringEntry(Entry entry, List<CompletionRecord> nextCompletions, DateTime? completedAt, string completedBy)
+        {
+            DateTime scheduledAt = entry.At;
+            bool wasOverridden = entry.HasOccurrenceOverride;
+            DateTime seriesSlot = wasOverridden ? entry.BaseAt : entry.At;
+            DateTime nextAt = RecurrenceCalculator.AdvanceAfterCompletion(seriesSlot, entry.Recurrence, completedAt);
+            DateTime recordedAt = DateTime.SpecifyKind(completedAt.HasValue ? completedAt.Value : DateTime.Now, DateTimeKind.Unspecified);
+
+            nextCompletions.Add(new CompletionRecord
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                EntryId = entry.Id,
+                Title = entry.Title,
+                Category = entry.EffectiveCategory,
+                ScheduledAt = scheduledAt,
+                SeriesSlotAt = seriesSlot,
+                WasOverridden = wasOverridden,
+                CompletedAt = recordedAt,
+                AdvancedToAt = nextAt,
+                PreviousNotified = entry.Notified,
+                CompletedBy = completedBy
+            });
+
+            entry.At = nextAt;
+            entry.BaseAt = DateTime.MinValue;
+            entry.Notified = false;
+            entry.Completed = false;
+        }
+
+        public void Complete(string id, bool completed, DateTime? completedAt = null)
+        {
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+
+            if (!entry.IsRecurring)
+            {
+                entry.Completed = completed;
+                // 保持团队指派状态与条目完成态一致：取消完成重置全部成员；整体完成补齐成员进度。
+                if (entry.IsTeamAssigned)
+                {
+                    if (!completed)
+                    {
+                        entry.Assignment.ResetProgress();
+                    }
+                    else if (!entry.Assignment.IsSatisfied())
+                    {
+                        DateTime recordedAt = completedAt.HasValue ? completedAt.Value : DateTime.Now;
+                        entry.Assignment.MarkAllCompleted(recordedAt);
+                    }
+                }
+                Commit(nextItems, nextCompletions);
+                return;
+            }
+
+            if (!completed) return;
+            AdvanceRecurringEntry(entry, nextCompletions, completedAt, null);
+            if (entry.IsTeamAssigned) entry.Assignment.ResetProgress();
+            Commit(nextItems, nextCompletions);
+        }
+
+        public void UndoCompletion(string completionId)
+        {
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var record = nextCompletions.SingleOrDefault(c => c.Id == completionId);
+            if (record == null) throw new KeyNotFoundException("未找到指定的完成记录。");
+
+            bool isLatestForEntry = nextCompletions.Last(c => c.EntryId == record.EntryId).Id == record.Id;
+            nextCompletions.Remove(record);
+
+            var entry = nextItems.SingleOrDefault(e => e.Id == record.EntryId);
+            if (entry != null && entry.IsRecurring && isLatestForEntry && entry.At == record.AdvancedToAt)
+            {
+                entry.At = DateTime.SpecifyKind(record.ScheduledAt, DateTimeKind.Unspecified);
+                entry.BaseAt = record.WasOverridden && record.SeriesSlotAt != DateTime.MinValue
+                    ? DateTime.SpecifyKind(record.SeriesSlotAt, DateTimeKind.Unspecified)
+                    : DateTime.MinValue;
+                entry.Notified = record.PreviousNotified;
+                entry.Completed = false;
+            }
+            Commit(nextItems, nextCompletions);
+        }
+
+        public void Delete(string id)
+        {
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            var entry = FindEntry(nextItems, id);
+            nextItems.Remove(entry);
+            Commit(nextItems, nextCompletions);
+        }
+
+        public void Capture(IEnumerable<string> titles, string category = null)
+        {
+            var nextItems = Items.ToList();
+            var nextCompletions = Completions.ToList();
+            string resolvedCategory = AgendaValidator.NormalizeCategory(category, false);
             foreach (string title in titles)
             {
                 if (String.IsNullOrWhiteSpace(title) || title.Trim().Length > 180)
                     throw new ArgumentException("每项待办请输入 1 至 180 个字符。");
-                next.Add(new Entry { Id = Guid.NewGuid().ToString("N"), Title = title.Trim(), Unscheduled = true, Slot = DateTime.MinValue });
+                nextItems.Add(new Entry
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Title = title.Trim(),
+                    Category = resolvedCategory,
+                    Unscheduled = true
+                });
             }
-            if (next.Count > items.Count) Commit(next);
+            if (nextItems.Count > items.Count) Commit(nextItems, nextCompletions);
+        }
+
+        public IEnumerable<Entry> Search(string keyword, string category = null)
+        {
+            string query = keyword == null ? "" : keyword.Trim();
+            string cat = String.IsNullOrWhiteSpace(category) ? null : category.Trim();
+            return items.Where(e =>
+                (cat == null || String.Equals(e.EffectiveCategory, cat, StringComparison.Ordinal)) &&
+                (query.Length == 0
+                    || e.Title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || e.EffectiveCategory.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || (e.IsTeamAssigned && e.Assignment.Members.Any(m => m.MemberId.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))))
+                .Select(e => e.Copy())
+                .ToList();
         }
 
         public void DeliverDue(DateTime now, Action<IReadOnlyList<Entry>> show)
@@ -178,23 +431,12 @@ namespace Shixu
             var due = items.Where(e => e.IsDue(now)).OrderBy(e => e.At).ToList();
             if (due.Count > 0)
             {
-                var delivered = new List<Entry>();
-                var missed = new List<Entry>();
-                foreach (var group in due.GroupBy(e => e.SeriesId ?? e.Id))
-                {
-                    var ordered = group.OrderByDescending(e => e.At).ToList();
-                    delivered.Add(ordered[0]);
-                    missed.AddRange(ordered.Skip(1));
-                }
-                delivered = delivered.OrderBy(e => e.At).ToList();
-                show(delivered.Select(e => e.Copy()).ToList().AsReadOnly());
-                // 同一系列跨过多个周期时只提示最近一期，更早的漏期记账但不打扰。
-                foreach (var e in missed) e.Notified = true;
-                foreach (var e in delivered) e.Notified = true;
-                // 提示已展示：即使落盘失败，运行中也只在内存记账，重试由下次调用完成。
+                show(due.Select(e => e.Copy()).ToList().AsReadOnly());
+                foreach (var e in due) e.Notified = true;
+                // 弹窗成功后内存记账；若落盘失败，下次调用只重试保存不重复弹窗。
                 notificationsNeedSave = true;
             }
-            if (notificationsNeedSave) Commit(items);
+            if (notificationsNeedSave) Commit(items, completions);
         }
     }
 }

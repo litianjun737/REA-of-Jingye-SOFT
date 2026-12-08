@@ -3,26 +3,36 @@ using System.Linq;
 
 namespace Shixu
 {
-    /// <summary>日程的存取边界。领域只依赖这个接口，不关心落盘形式。</summary>
+    /// <summary>日程存取边界：领域层只依赖此接口，不接触文件系统。</summary>
     public interface IAgendaStore
     {
-        List<Entry> Load();
-        void Save(List<Entry> entries);
+        AgendaBook Load();
+        void Save(AgendaBook book);
     }
 
-    /// <summary>内存存储：验证规则时使用，让领域测试不依赖文件系统。</summary>
-    public sealed class MemoryAgendaStore : IAgendaStore
+    /// <summary>内存存储：用于规则验证与跨平台单元测试。</summary>
+    public sealed class InMemoryAgendaStore : IAgendaStore
     {
-        List<Entry> held = new List<Entry>();
+        AgendaBook snapshot;
 
-        public List<Entry> Load()
+        public AgendaBook Load()
         {
-            return held.Select(e => e.Copy()).ToList();
+            return snapshot == null ? null : Clone(snapshot);
         }
 
-        public void Save(List<Entry> entries)
+        public void Save(AgendaBook book)
         {
-            held = entries.Select(e => e.Copy()).ToList();
+            snapshot = book == null ? null : Clone(book);
+        }
+
+        static AgendaBook Clone(AgendaBook source)
+        {
+            return new AgendaBook
+            {
+                Version = source.Version,
+                Entries = source.Entries == null ? new List<Entry>() : source.Entries.Select(e => e.Copy()).ToList(),
+                Completions = source.Completions == null ? new List<CompletionRecord>() : source.Completions.Select(c => c.Copy()).ToList()
+            };
         }
     }
 }
