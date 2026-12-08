@@ -499,9 +499,14 @@ class Verify
         Check(Math.Abs(clamped.DeskTransparency - 65) < 0.001
             && Math.Abs(clamped.MonthTransparency - 65) < 0.001
             && Math.Abs(clamped.WeekTransparency - 0) < 0.001
-            && Math.Abs(clamped.DeskWidth - 340) < 0.001 && Math.Abs(clamped.DeskHeight - 460) < 0.001
+            && Math.Abs(clamped.DeskWidth - DisplayPreference.DefaultDeskWidth) < 0.001
+            && Math.Abs(clamped.DeskHeight - DisplayPreference.DefaultDeskHeight) < 0.001
             && clamped.EmbedOnDesktop && !clamped.MainTopmost,
             "DisplayPreference normalizes transparency, desk dimensions, and embed/topmost exclusivity");
+
+        var healed = new DisplayPreference { DeskHasPosition = true, DeskLeft = 900, DeskTop = 30, DeskWidth = 2048, DeskHeight = 1056 }.Normalize();
+        Check(Math.Abs(healed.DeskWidth - 360) < 0.001 && Math.Abs(healed.DeskHeight - 720) < 0.001 && !healed.DeskHasPosition,
+            "DisplayPreference auto-heals legacy maximized fullscreen desk dimensions back to 1:2 portrait ratio");
 
         // 2. 周起始日计算
         var tue = new DateTime(2026, 12, 8);
@@ -938,7 +943,7 @@ class Verify
             slider.Value = 15;
             var deskPage = desk.Page;
             desk.Content = null;
-            Snapshot(deskPage, Path.Combine(args[1], "desktop-preview.png"), 340, 460);
+            Snapshot(deskPage, Path.Combine(args[1], "desktop-preview.png"), 360, 720);
 
             var scheduledToggle = deskRows.Children.OfType<CheckBox>().Single(c => (string)c.Tag == unscheduled.Id);
             scheduledToggle.IsChecked = true;

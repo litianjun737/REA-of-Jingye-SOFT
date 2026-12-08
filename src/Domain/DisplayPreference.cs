@@ -15,6 +15,13 @@ namespace Shixu
     /// </summary>
     public sealed class DisplayPreference
     {
+        public const double DefaultDeskWidth = 360;
+        public const double DefaultDeskHeight = 720;
+        public const double MinDeskWidth = 300;
+        public const double MaxDeskWidth = 560;
+        public const double MinDeskHeight = 320;
+        public const double MaxDeskHeight = 920;
+
         public CompletedDisplayMode CompletedEffect { get; set; }
         public bool WeekStartsOnSunday { get; set; }
         public bool MainTopmost { get; set; }
@@ -47,8 +54,8 @@ namespace Shixu
             DeskAutoHideAtTop = true;
             DeskTransparency = 18;
             DeskHasPosition = false;
-            DeskWidth = 340;
-            DeskHeight = 460;
+            DeskWidth = DefaultDeskWidth;
+            DeskHeight = DefaultDeskHeight;
             MonthTransparency = 22;
             WeekTransparency = 22;
         }
@@ -82,8 +89,19 @@ namespace Shixu
             if (copy.WeekTransparency > 65) copy.WeekTransparency = 65;
             // 嵌入桌面与置顶互斥：优先尊重嵌入桌面
             if (copy.EmbedOnDesktop) copy.MainTopmost = false;
-            if (Double.IsNaN(copy.DeskWidth) || copy.DeskWidth < 300) copy.DeskWidth = 340;
-            if (Double.IsNaN(copy.DeskHeight) || copy.DeskHeight < 215) copy.DeskHeight = 460;
+            // 防止旧版意外最大化写入全屏尺寸（如 2048x1056）导致桌面清单永久全屏：超限时自动自愈回 1:2.0 竖长比例。
+            bool abnormalSize = Double.IsNaN(copy.DeskWidth) || Double.IsInfinity(copy.DeskWidth)
+                || Double.IsNaN(copy.DeskHeight) || Double.IsInfinity(copy.DeskHeight)
+                || copy.DeskWidth < MinDeskWidth || copy.DeskWidth > MaxDeskWidth
+                || copy.DeskHeight < MinDeskHeight || copy.DeskHeight > MaxDeskHeight;
+            if (abnormalSize)
+            {
+                copy.DeskWidth = DefaultDeskWidth;
+                copy.DeskHeight = DefaultDeskHeight;
+                copy.DeskHasPosition = false;
+                copy.DeskLeft = 0;
+                copy.DeskTop = 0;
+            }
             if (Double.IsNaN(copy.DeskLeft) || Double.IsInfinity(copy.DeskLeft)
                 || Double.IsNaN(copy.DeskTop) || Double.IsInfinity(copy.DeskTop))
             {

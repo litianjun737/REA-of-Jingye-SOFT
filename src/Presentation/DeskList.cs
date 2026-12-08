@@ -32,7 +32,7 @@ namespace Shixu
         bool autoHideAtTop = true;
         bool isDockedTop;
         bool isCollapsed;
-        double expandedHeight = 460;
+        double expandedHeight = DisplayPreference.DefaultDeskHeight;
 
         public bool IsDockedTop { get { return isDockedTop; } }
         public bool IsCollapsed { get { return isCollapsed; } }
@@ -50,13 +50,16 @@ namespace Shixu
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.CanResizeWithGrip;
-            MinWidth = 300; MinHeight = CollapsedHeight;
+            MinWidth = DisplayPreference.MinDeskWidth;
+            MaxWidth = DisplayPreference.MaxDeskWidth;
+            MinHeight = CollapsedHeight;
+            MaxHeight = Math.Max(DisplayPreference.MinDeskHeight, Math.Min(DisplayPreference.MaxDeskHeight, SystemParameters.WorkArea.Height - 40));
             ShowActivated = false;
             Content = Page;
 
             var pref = this.displayStore.Load();
             autoHideAtTop = pref.DeskAutoHideAtTop;
-            expandedHeight = Math.Max(260, pref.DeskHeight);
+            expandedHeight = Math.Max(DisplayPreference.MinDeskHeight, Math.Min(pref.DeskHeight, MaxHeight));
             ApplyGeometry(pref);
             Topmost = pref.DeskPin;
             Find<CheckBox>("Pin").IsChecked = pref.DeskPin;
@@ -108,7 +111,8 @@ namespace Shixu
             };
             SizeChanged += delegate
             {
-                if (!initializing && !isCollapsed && ActualHeight >= 215)
+                if (!initializing && !isCollapsed && WindowState == WindowState.Normal
+                    && ActualHeight >= DisplayPreference.MinDeskHeight && ActualHeight <= MaxHeight)
                     expandedHeight = ActualHeight;
             };
             Closed += delegate
@@ -163,7 +167,7 @@ namespace Shixu
         public void CollapseDocked()
         {
             if (!isDockedTop || !autoHideAtTop || isCollapsed) return;
-            if (Height >= 215) expandedHeight = Height;
+            if (Height >= DisplayPreference.MinDeskHeight && Height <= MaxHeight) expandedHeight = Height;
             isCollapsed = true;
             Find<Border>("Surface").Visibility = Visibility.Collapsed;
             Find<Border>("DockedStrip").Visibility = Visibility.Visible;
@@ -179,15 +183,17 @@ namespace Shixu
             Find<Border>("DockedStrip").Visibility = Visibility.Collapsed;
             Find<Border>("Surface").Visibility = Visibility.Visible;
             ResizeMode = ResizeMode.CanResizeWithGrip;
-            Height = Math.Max(260, expandedHeight);
+            Height = Math.Max(DisplayPreference.MinDeskHeight, Math.Min(expandedHeight, MaxHeight));
             if (isDockedTop) Top = SystemParameters.WorkArea.Top;
         }
 
         void ApplyGeometry(DisplayPreference pref)
         {
             var area = SystemParameters.WorkArea;
-            Width = Math.Min(Math.Max(pref.DeskWidth, 300), Math.Max(300, area.Width));
-            expandedHeight = Math.Min(Math.Max(pref.DeskHeight, 260), Math.Max(260, area.Height - 48));
+            double maxAllowedHeight = Math.Max(DisplayPreference.MinDeskHeight, Math.Min(DisplayPreference.MaxDeskHeight, area.Height - 40));
+            MaxHeight = maxAllowedHeight;
+            Width = Math.Min(Math.Max(pref.DeskWidth, DisplayPreference.MinDeskWidth), DisplayPreference.MaxDeskWidth);
+            expandedHeight = Math.Min(Math.Max(pref.DeskHeight, DisplayPreference.MinDeskHeight), maxAllowedHeight);
             Height = expandedHeight;
             if (pref.DeskHasPosition)
             {
@@ -196,7 +202,7 @@ namespace Shixu
             }
             else
             {
-                Left = Math.Max(area.Left, area.Right - Width - 24);
+                Left = Math.Max(area.Left, area.Right - Width - 28);
                 Top = area.Top + 28;
             }
         }
@@ -209,13 +215,21 @@ namespace Shixu
                 var current = displayStore.Load();
                 current.DeskPin = Topmost;
                 current.DeskTransparency = Math.Round(Find<Slider>("Transparency").Value);
-                if (includePosition)
+                if (includePosition && WindowState == WindowState.Normal)
                 {
-                    current.DeskHasPosition = true;
-                    current.DeskLeft = Left;
-                    current.DeskTop = Top;
-                    current.DeskWidth = ActualWidth >= 300 ? ActualWidth : Width;
-                    current.DeskHeight = isCollapsed ? expandedHeight : (ActualHeight >= 215 ? ActualHeight : expandedHeight);
+                    double w = ActualWidth >= DisplayPreference.MinDeskWidth && ActualWidth <= DisplayPreference.MaxDeskWidth ? ActualWidth : Width;
+                    double h = isCollapsed
+                        ? expandedHeight
+                        : (ActualHeight >= DisplayPreference.MinDeskHeight && ActualHeight <= MaxHeight ? ActualHeight : expandedHeight);
+                    if (w >= DisplayPreference.MinDeskWidth && w <= DisplayPreference.MaxDeskWidth
+                        && h >= DisplayPreference.MinDeskHeight && h <= DisplayPreference.MaxDeskHeight)
+                    {
+                        current.DeskHasPosition = true;
+                        current.DeskLeft = Left;
+                        current.DeskTop = Top;
+                        current.DeskWidth = w;
+                        current.DeskHeight = h;
+                    }
                 }
                 displayStore.Save(current);
             }

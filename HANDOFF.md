@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 竞品界面录屏分析 | 基于完整 388.8s 脱敏录屏二次校验更新 [docs/COMPETITOR_ANALYSIS_3.4.2.1.md](docs/COMPETITOR_ANALYSIS_3.4.2.1.md)（12 模块、六大低耦合边界：补齐 M12 隐私保护/审计开关、策略域三分与共享 `HolidayCalendar`）。 | 改期提醒次数、离线补发与浮窗写回仍待受控黑盒实测（清单见 [docs/orig-3.4.2.1-experiment-checklist.md](docs/orig-3.4.2.1-experiment-checklist.md)）。 |
 | 架构规范 | 更新 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 同步 `DesktopEmbed`、`TrayHost`、`MonthCalendarWidget`、`WeekBarWidget` 与 Apple HIG 视觉体系。 | 随实测校准或新模块扩展同步更新。 |
-| 本地 WPF 原型（`src/`） | Windows `csc.exe` 零依赖构建通过；[tests/Verify.cs](tests/Verify.cs) **135 / 135 项 PASS**（涵盖原有 121 项全量回归 + 14 项新增：主面板嵌入桌面切换与互斥/任务栏隐藏、`WindowSnapGuard` 防 Aero Snap 最大化与平滑拖动、桌面清单吸顶自动收起/鼠标移入展开/移离解除、`MonthCalendarWidget` 42 格与 `WeekBarWidget` 7 列周条联动 + 9 张离屏快照目视验收）。 | 本机未安装 `.NET SDK`，`tests/CoreTests` 需在含 SDK 环境或 CI 复跑；嵌入桌面多显示器、`Win+D` 实机手感与系统托盘交互建议实机体验。 |
+| 本地 WPF 原型（`src/`） | Windows `csc.exe` 零依赖构建通过；[tests/Verify.cs](tests/Verify.cs) **136 / 136 项 PASS**（含桌面清单对齐视频 `1:2.0` 修长竖条比例 `360×720`、最大宽高硬上限与历史最大化 `2048×1056` 脏配置自愈验收 + 9 张离屏快照目视验收）。 | 本机未安装 `.NET SDK`，`tests/CoreTests` 需在含 SDK 环境或 CI 复跑；嵌入桌面多显示器、`Win+D` 实机手感与系统托盘交互建议实机体验。 |
 | 概念模型与迁移桥接 | 本机 Node.js `v24.14.0` 实测 `research/verify-model.mjs` **14 / 14 PASS**；修复 `tools/migrate-xml-sqlite.mjs` Windows CLI 入口并实测含 `Important`/`ColorTag` 的 XML↔SQLite 往返通过。 | 后续引入 `ReminderPolicy`/`Snooze` 时同步扩展概念模型用例。 |
 | 交付与分支治理 | 本机大体积 `录屏.mp4` 及 `*.mp4` 写入 `.git/info/exclude` 避免误传公开仓库；本机 SSH 认证与 `origin/main` 已打通。 | 视需要提交并推送本轮改动至 `origin/main`。 |
 
@@ -26,7 +26,7 @@
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Verify
 ```
 
-预期输出 `TOTAL PASSED: 135`，并在 `dist/` 生成 `Shixu.exe` 及 `preview.png`、`desktop-preview.png`、`editor-preview.png`、`toast-preview.png`、`settings-preview.png`、`display-settings-preview.png`、`timeline-preview.png`、`month-preview.png`、`week-preview.png` 九张离屏预览图。
+预期输出 `TOTAL PASSED: 136`，并在 `dist/` 生成 `Shixu.exe` 及 `preview.png`、`desktop-preview.png`、`editor-preview.png`、`toast-preview.png`、`settings-preview.png`、`display-settings-preview.png`、`timeline-preview.png`、`month-preview.png`、`week-preview.png` 九张离屏预览图。
 
 （本机 Node.js 22+ 环境下可同步运行 `node research/verify-model.mjs` 与 `node tools/migrate-xml-sqlite.mjs roundtrip <in.xml> <out.xml>`；在含 .NET SDK 环境下可运行 `dotnet run --project tests/CoreTests/CoreTests.csproj`。）
 
