@@ -9,16 +9,14 @@ using System.Windows.Media;
 namespace Shixu
 {
     /// <summary>
-    /// 主窗口内联快录控制器：封装自然语言时间识别胶囊、预设微面板（日期/时刻/重要/色标）与快速提交。
-    /// 独立管理快录瞬态，不把快录细节散落在 Planner 主类中。
+    /// 主面板内联快录控制器：平时收起为安静的通栏「新增待办」细框按钮，
+    /// 点击或热键呼出后原地展开自然语言时间识别胶囊、快捷日期/时刻/重要/色标微面板，提交后自动收起。
     /// </summary>
     public sealed class QuickCaptureController
     {
         readonly Grid page;
         readonly Agenda agenda;
         readonly Func<string> getSelectedCategory;
-        readonly Func<string> getView;
-        readonly Func<DateTime> getDay;
         readonly Action<string> onNotice;
         readonly Action onSaved;
 
@@ -34,28 +32,43 @@ namespace Shixu
             Grid page,
             Agenda agenda,
             Func<string> getSelectedCategory,
-            Func<string> getView,
-            Func<DateTime> getDay,
             Action<string> onNotice,
             Action onSaved)
         {
             this.page = page;
             this.agenda = agenda;
             this.getSelectedCategory = getSelectedCategory;
-            this.getView = getView;
-            this.getDay = getDay;
             this.onNotice = onNotice;
             this.onSaved = onSaved;
             Wire();
         }
 
-        public void FocusInput()
+        public void ExpandAndFocus()
         {
+            Find<Button>("QuickAddTrigger").Visibility = Visibility.Collapsed;
+            Find<Border>("QuickInputPanel").Visibility = Visibility.Visible;
             Find<TextBox>("QuickInput").Focus();
+        }
+
+        public void Collapse()
+        {
+            Find<TextBox>("QuickInput").Text = "";
+            manualAt = null;
+            timeDismissed = false;
+            lastMatchedPhrase = "";
+            important = false;
+            colorTag = "";
+            Find<Border>("QuickPanel").Visibility = Visibility.Collapsed;
+            Find<Border>("QuickInputPanel").Visibility = Visibility.Collapsed;
+            Find<Button>("QuickAddTrigger").Visibility = Visibility.Visible;
+            UpdatePreview();
         }
 
         void Wire()
         {
+            Find<Button>("QuickAddTrigger").Click += delegate { ExpandAndFocus(); };
+            Find<Button>("QuickCancelButton").Click += delegate { Collapse(); };
+
             var input = Find<TextBox>("QuickInput");
             input.TextChanged += delegate
             {
@@ -67,6 +80,11 @@ namespace Shixu
                 if (e.Key == Key.Enter)
                 {
                     Submit();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Escape)
+                {
+                    Collapse();
                     e.Handled = true;
                 }
             };
@@ -122,11 +140,11 @@ namespace Shixu
                 var currentKey = key;
                 var dot = new Border
                 {
-                    Width = 14,
-                    Height = 14,
-                    CornerRadius = new CornerRadius(7),
-                    Background = String.IsNullOrEmpty(currentKey) ? Brushes.White : Palette.TagAccent(currentKey),
-                    BorderBrush = Palette.Muted,
+                    Width = 13,
+                    Height = 13,
+                    CornerRadius = new CornerRadius(6.5),
+                    Background = String.IsNullOrEmpty(currentKey) ? Brushes.Transparent : Palette.TagAccent(currentKey),
+                    BorderBrush = Palette.HubTextMuted,
                     BorderThickness = new Thickness(String.IsNullOrEmpty(currentKey) ? 1.5 : 0)
                 };
                 var btn = new Button
@@ -134,7 +152,7 @@ namespace Shixu
                     Content = dot,
                     Tag = currentKey,
                     Padding = new Thickness(3),
-                    Margin = new Thickness(0, 0, 5, 0),
+                    Margin = new Thickness(0, 0, 4, 0),
                     ToolTip = Palette.ColorTagLabel(currentKey)
                 };
                 AutomationProperties.SetName(btn, "选择色标 " + Palette.ColorTagLabel(currentKey));
@@ -159,7 +177,7 @@ namespace Shixu
         void ApplyClock(int hour, int minute)
         {
             var current = ResolveTargetAt(NaturalTimeParser.Parse(Find<TextBox>("QuickInput").Text, DateTime.Now));
-            DateTime baseDate = current.HasValue ? current.Value.Date : (getView() == "day" ? getDay() : DateTime.Today);
+            DateTime baseDate = current.HasValue ? current.Value.Date : DateTime.Today;
             manualAt = baseDate.AddHours(hour).AddMinutes(minute);
             timeDismissed = false;
             UpdatePreview();
@@ -225,14 +243,14 @@ namespace Shixu
             bool effectiveImp = important || suggestedImportant;
             var impBtn = Find<Button>("QuickImportantToggle");
             impBtn.Content = effectiveImp ? "★" : "☆";
-            impBtn.Foreground = effectiveImp ? Palette.ImportantFg : Palette.Muted;
+            impBtn.Foreground = effectiveImp ? Palette.ImportantFg : Palette.HubIcon;
             impBtn.Background = effectiveImp ? Palette.ImportantBg : Palette.Clear;
 
             var swatches = Find<StackPanel>("QuickColorSwatches");
             foreach (var child in swatches.Children.OfType<Button>())
             {
                 bool active = String.Equals(Convert.ToString(child.Tag), colorTag, StringComparison.OrdinalIgnoreCase);
-                child.BorderBrush = active ? Palette.Accent : Palette.Clear;
+                child.BorderBrush = active ? Palette.HubTabActiveBorder : Palette.Clear;
                 child.Background = active ? Palette.CapsuleBg : Palette.Clear;
             }
         }
@@ -266,25 +284,8 @@ namespace Shixu
                     effectiveImportant,
                     colorTag);
 
-                input.Text = "";
-                manualAt = null;
-                timeDismissed = false;
-                lastMatchedPhrase = "";
-                important = false;
-                colorTag = "";
-                Find<Border>("QuickPanel").Visibility = Visibility.Collapsed;
-                UpdatePreview();
-
-                if (scheduled && getView() == "day" && target.Value.Date != getDay())
-                {
-                    onNotice("已添加「" + title + "」至 " + NaturalTimeParser.FormatCapsule(target.Value, now));
-                }
-                else if (!scheduled && getView() == "day")
-                {
-                    onNotice("已添加未排期待办「" + title + "」（可在全部待办或桌面清单查看）");
-                }
+                Collapse();
                 onSaved();
-                input.Focus();
             }
             catch (Exception ex) { onNotice(ex.Message); }
         }

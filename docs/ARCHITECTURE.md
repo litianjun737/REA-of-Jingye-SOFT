@@ -8,15 +8,15 @@
 
 | 能力域 | 敬业签原版 3.4.2.1 | 概念模型（`research/verify-model.mjs` SQLite） | 「时序」原型（`src/` C# 5.0 / WPF） |
 | --- | --- | --- | --- |
-| 界面功能块与数据域边界 | ✅ 完整 388.8s 脱敏录屏二次校验（12 模块、六大边界，见 [竞品分析](COMPETITOR_ANALYSIS_3.4.2.1.md)） | ✅ 内存 SQLite 14/14 通过 | ✅ 聚焦核心日程域，剔除外围杂项 |
-| 内联快录、中文时间解析与重要度/色标 | ✅ 录屏实测 `[AI]` 胶囊 + 4 快捷时间 + 7 色标 + 重要事项 | 拟议扩展 | ✅ `NaturalTimeParser` + 主窗/浮窗内联快录 + `Entry.Important/ColorTag` |
+| 界面功能块与数据域边界 | ✅ 完整 388.8s 脱敏录屏二次校验（12 模块、六大边界，见 [竞品分析](COMPETITOR_ANALYSIS_3.4.2.1.md)） | ✅ 内存 SQLite 18/18 通过 | ✅ 聚焦核心日程域，剔除外围杂项 |
+| 内联快录、中文时间解析与重要度/色标 | ✅ 录屏实测 `[AI]` 胶囊 + 4 快捷时间 + 7 色标 + 重要事项 | 拟议扩展 | ✅ `NaturalTimeParser` + 静默「新增待办」点击展开快录 + 浮窗快录 + `Entry.Important/ColorTag` |
 | 单次提醒改期与重开去重 | 待受控实测（注：设置实测含「启动时显示提醒」「60s 自动关闭」「节假日免打扰」开关） | ✅ 内存 SQLite 验通过 | ✅ `Verify.cs` 实机通过 |
 | 弹窗前崩溃防漏提醒（At-least-once） | 待受控实测 | ✅ 投递日志去重验通过 | ✅ `DeliverDue` 先展示后原子落盘 |
 | 提醒延时（Snooze）与投递策略 | ✅ 录屏实测 4 类预设 + 启动补发 / 60s 自动关闭 / 节假日免打扰 | 拟议扩展 | ✅ `Agenda.Snooze` + `ReminderPolicy` + `HolidayCalendar` + 可交互 `Toast` |
-| 显示偏好与双层快捷键 | ✅ 录屏实测完成划线/隐藏、一周起始日、置顶、全局热键与软件内快捷键 | 正交表现域 | ✅ `DisplayPreference` + `XmlDisplayPreferenceStore` + `GlobalHotkeys` + 浮窗位置/透明度持久化 |
-| 统一本地事件时间轴与审计保护 | ✅ 录屏实证 `F6`/`F7` 同源 + 修改记录隐私开关 + 清理日志 | 独立审计流 | ✅ `TimelineEvent` + `QueryTimeline` 4维筛选 + `ClearTimeline` 严格保护 `CompletionRecord` |
+| 显示偏好与双层快捷键 | ✅ 录屏实测完成划线/隐藏、一周起始日、置顶、全局热键与软件内快捷键 | 正交表现域 | ✅ `DisplayPreference`（含 `MainTransparency`/`PinnedCategories`/`SortMode`）+ `XmlDisplayPreferenceStore` + `GlobalHotkeys` + 浮窗位置/透明度持久化 |
+| 统一本地事件时间轴与审计保护 | ✅ 录屏实证 `F6`/`F7` 同源 + 修改记录隐私开关 + 清理日志 | 独立审计流 | ✅ `TimelineEvent` + 独立按需弹出 `TimelineWindow`（时间轴 4 维筛选 + 完成历史双页签）+ `ClearTimeline` 严格保护 `CompletionRecord` |
 | 主面板嵌入桌面、系统托盘与双形态透明日历挂件 | ✅ 录屏实测主面板嵌入桌面、透明月历与周视图 | 共享只读投影 | ✅ `DesktopEmbed` + `TrayHost` + `MonthCalendarWidget` + `WeekBarWidget` |
-| Apple macOS HIG 视觉体系 | 参照 Apple HIG 与 macOS Reminders/Calendar 语义色板与字阶 | 无关数据域 | ✅ 浅色通透侧边栏 `#F2F4F7` + System Blue `#007AFF` + 深色磨砂挂件 `#1C1E24` |
+| 深冷蓝半透明竖条主控台视觉体系 | ✅ 参照敬业签 Windows 核心竖条截图（外挂分类书签 + 顶/底极简图标 + 按需透明调节） | 无关数据域 | ✅ 深冷蓝玻璃主控台 `#0E223A→#09172A` + 左侧外挂分类耳标 + 镂空复选框 + 取消常驻滑块改按需浮层 + 浅色弹窗表单 |
 | 主窗口与桌面浮窗共享条目 ID | 录屏可见「云游」入口及提醒中心快捷勾选；写入联动待实测 | ✅ `desk_pins` 引用同一 `entry_id` | ✅ `Planner` 与 `DeskList` 共享 `Agenda` |
 | 个人周期事项（公历 + 农历 + 历史 + 撤回 + 跳过本期） | 录屏印证 `F6` 完成与 `F7` 时间轴同源（修改记录受隐私开关控制）；细节待实测 | ✅ 共享 `tests/spec-vectors.json` | ✅ `Recurrence.cs` + `CompletionRecord` + `SkipOccurrence` |
 | 单次实例改期覆写（仅改本次） | 待受控实测 | ✅ `occurrences` 覆写记录 | ✅ `Entry.BaseAt` + `RescheduleOccurrence` |
@@ -120,7 +120,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · AgendaRowBuilder · QuickCaptureController · BackupController<br/>EditorDialog · DeskList · MonthCalendarWidget · WeekBarWidget<br/>DesktopEmbed · TrayHost · GlobalHotkeys · ReminderSettingsDialog<br/>DisplaySettingsDialog · CaptureDialog · Toast · Labels · Layouts · Palette"]
+    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner（深冷蓝半透明竖条主控台）· AgendaRowBuilder · QuickCaptureController · BackupController<br/>TimelineWindow · EditorDialog · DeskList（支持单分类云游）· MonthCalendarWidget · WeekBarWidget<br/>DesktopEmbed · TrayHost · GlobalHotkeys · ReminderSettingsDialog<br/>DisplaySettingsDialog · CaptureDialog · Toast · Labels · Layouts · Palette"]
     APP --> STOR["src/Storage/<br/>XmlAgendaStore · XmlPolicyStore · XmlDisplayPreferenceStore"]
     PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment · CompletionRecord<br/>TimelineEvent · HolidayCalendar · ReminderPolicy · DisplayPreference<br/>AgendaValidator · IAgendaStore · Agenda · AgendaTransfer"]
     PRES --> CAP["src/Capture/<br/>TodoExtractor · NaturalTimeParser"]
@@ -146,8 +146,8 @@ flowchart LR
 | `src/Storage/XmlDisplayPreferenceStore.cs` | 显示偏好独立 XML 存储（不污染业务与投递策略） | 依赖 `Domain` |
 | `src/Capture/TodoExtractor.cs` | 自由文本待办候选切分（纯函数） | 无 |
 | `src/Capture/NaturalTimeParser.cs` | 本地中文自然语言时间解析与标题清洗（纯函数） | 无 |
-| `src/Presentation/` | WPF 视图层；`Planner` 仅做视图协调，行渲染（`AgendaRowBuilder`）、快录（`QuickCaptureController`）与备份导入导出（`BackupController`）独立拆解，窗口间零互相引用 | 依赖 `Domain`、`Capture` |
+| `src/Presentation/` | WPF 视图层；`Planner` 为深冷蓝半透明竖条主控台，行渲染（`AgendaRowBuilder`）、快录（`QuickCaptureController`）、备份导入导出（`BackupController`）与时间轴/完成历史窗口（`TimelineWindow`）各自高内聚拆解，窗口间零互相引用 | 依赖 `Domain`、`Capture` |
 | `src/App.cs` | 进程入口与互斥锁 | 组合根 |
-| `tests/Verify.cs` + `build.ps1` | Windows 原生 `csc.exe` 递归编译、137 项综合验证与 9 张离屏快照 | Windows .NET Framework / WPF |
-| `tests/CoreTests/` + `tests/spec-vectors.json` | 跨平台核心层测试（92 项，含 XML↔SQLite 往返）与共享规范向量 | .NET SDK |
+| `tests/Verify.cs` + `build.ps1` | Windows 原生 `csc.exe` 递归编译、148 项综合验证与 9 张离屏快照 | Windows .NET Framework / WPF |
+| `tests/CoreTests/` + `tests/spec-vectors.json` | 跨平台核心层测试（93 项，含 XML↔SQLite 往返）与共享规范向量 | .NET SDK |
 | `research/verify-model.mjs` + `tools/migrate-xml-sqlite.mjs` | SQLite 概念模型验证（18 项）与含 `Timeline` 的 XML↔SQLite 无损迁移桥接 | Node.js 22+ |

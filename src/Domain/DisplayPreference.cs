@@ -43,6 +43,7 @@ namespace Shixu
         public bool DeskPin { get; set; }
         public bool DeskAutoHideAtTop { get; set; }
         public double DeskTransparency { get; set; }
+        public double MainTransparency { get; set; }
         public bool DeskHasPosition { get; set; }
         public double DeskLeft { get; set; }
         public double DeskTop { get; set; }
@@ -50,10 +51,11 @@ namespace Shixu
         public double DeskHeight { get; set; }
         public double MonthTransparency { get; set; }
         public double WeekTransparency { get; set; }
+        public List<string> PinnedCategories { get; set; }
 
         public DisplayPreference()
         {
-            CompletedEffect = CompletedDisplayMode.Strikethrough;
+            CompletedEffect = CompletedDisplayMode.SinkBottom;
             SortMode = EntrySortMode.ByTime;
             WeekStartsOnSunday = false;
             MainTopmost = false;
@@ -63,12 +65,14 @@ namespace Shixu
             EnableGlobalHotkeys = true;
             DeskPin = true;
             DeskAutoHideAtTop = true;
-            DeskTransparency = 18;
+            DeskTransparency = 24;
+            MainTransparency = 24;
             DeskHasPosition = false;
             DeskWidth = DefaultDeskWidth;
             DeskHeight = DefaultDeskHeight;
-            MonthTransparency = 22;
-            WeekTransparency = 22;
+            MonthTransparency = 24;
+            WeekTransparency = 24;
+            PinnedCategories = new List<string>();
         }
 
         public static DisplayPreference CreateDefault()
@@ -78,7 +82,11 @@ namespace Shixu
 
         public DisplayPreference Copy()
         {
-            return (DisplayPreference)MemberwiseClone();
+            var copy = (DisplayPreference)MemberwiseClone();
+            copy.PinnedCategories = PinnedCategories == null
+                ? new List<string>()
+                : new List<string>(PinnedCategories);
+            return copy;
         }
 
         public DisplayPreference Normalize()
@@ -89,9 +97,21 @@ namespace Shixu
             if (!Enum.IsDefined(typeof(EntrySortMode), copy.SortMode))
                 copy.SortMode = EntrySortMode.ByTime;
             if (Double.IsNaN(copy.DeskTransparency) || Double.IsInfinity(copy.DeskTransparency))
-                copy.DeskTransparency = 18;
+                copy.DeskTransparency = 24;
             if (copy.DeskTransparency < 0) copy.DeskTransparency = 0;
             if (copy.DeskTransparency > 65) copy.DeskTransparency = 65;
+            if (Double.IsNaN(copy.MainTransparency) || Double.IsInfinity(copy.MainTransparency))
+                copy.MainTransparency = 24;
+            if (copy.MainTransparency < 0) copy.MainTransparency = 0;
+            if (copy.MainTransparency > 65) copy.MainTransparency = 65;
+            if (copy.PinnedCategories == null)
+                copy.PinnedCategories = new List<string>();
+            else
+                copy.PinnedCategories = copy.PinnedCategories
+                    .Where(c => !String.IsNullOrWhiteSpace(c))
+                    .Select(c => c.Trim())
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
             if (Double.IsNaN(copy.MonthTransparency) || Double.IsInfinity(copy.MonthTransparency))
                 copy.MonthTransparency = 22;
             if (copy.MonthTransparency < 0) copy.MonthTransparency = 0;

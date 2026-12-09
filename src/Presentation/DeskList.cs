@@ -1,8 +1,10 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -10,8 +12,8 @@ using System.Windows.Threading;
 namespace Shixu
 {
     /// <summary>
-    /// 桌面浮窗：与主窗口共享同一条目 ID，勾选后回调主窗口重绘。
-    /// 支持防 Aero Snap 自动最大化、拖到桌面顶端自动收起与鼠标移入自动展开。
+    /// 独立「云游」浮窗：可按全部分类或单一分类悬浮展示，共享同一条目 ID。
+    /// 彻底移除底部常驻透明度滑块，透明度与置顶收进右上角 ⋮ 按需浮层，支持吸顶自动收起与防最大化。
     /// </summary>
     public sealed class DeskList : Window
     {
@@ -31,6 +33,7 @@ namespace Shixu
         string deskLastMatchedPhrase = "";
         bool autoHideAtTop = true;
         EntrySortMode sortMode = EntrySortMode.ByTime;
+        string categoryScope = "";
         bool isDockedTop;
         bool isCollapsed;
         double expandedHeight = DisplayPreference.DefaultDeskHeight;
@@ -40,13 +43,14 @@ namespace Shixu
 
         T Find<T>(string name) where T : FrameworkElement { return (T)Page.FindName(name); }
 
-        public DeskList(Agenda agenda, Action changed, IDisplayPreferenceStore displayStore = null)
+        public DeskList(Agenda agenda, Action changed, IDisplayPreferenceStore displayStore = null, string categoryScope = "")
         {
             this.agenda = agenda;
             this.changed = changed;
             this.displayStore = displayStore ?? new InMemoryDisplayPreferenceStore();
+            this.categoryScope = (categoryScope ?? "").Trim();
             this.snapGuard = new WindowSnapGuard(this);
-            Title = "时序 · 桌面清单";
+            Title = String.IsNullOrEmpty(this.categoryScope) ? "时序 · 云游清单" : "时序 · " + this.categoryScope;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
@@ -66,6 +70,7 @@ namespace Shixu
             Topmost = pref.DeskPin;
             Find<CheckBox>("Pin").IsChecked = pref.DeskPin;
             Find<Slider>("Transparency").Value = pref.DeskTransparency;
+            SyncScopeTitle();
 
             collapseTimer.Tick += delegate
             {
@@ -75,6 +80,12 @@ namespace Shixu
             };
 
             Find<Button>("CloseDesk").Click += delegate { Close(); };
+            Find<Button>("DeskMenuButton").Click += delegate
+            {
+                var popup = Find<Popup>("DeskMenuPopup");
+                popup.PlacementTarget = Find<Button>("DeskMenuButton");
+                popup.IsOpen = !popup.IsOpen;
+            };
             WindowSnapGuard.EnableSmoothDrag(
                 this,
                 Find<Border>("Grip"),
@@ -128,6 +139,21 @@ namespace Shixu
             initializing = false;
             CheckTopDock();
             Refresh();
+        }
+
+        public void SetCategoryScope(string scopeCategory)
+        {
+            categoryScope = (scopeCategory ?? "").Trim();
+            SyncScopeTitle();
+            Refresh();
+        }
+
+        void SyncScopeTitle()
+        {
+            string label = String.IsNullOrEmpty(categoryScope) ? "云游清单" : "云游 · " + categoryScope;
+            Find<TextBlock>("DeskHeaderTitle").Text = label;
+            Find<TextBlock>("DockedTitle").Text = label;
+            Title = "时序 · " + label;
         }
 
         public void ApplyPreference(DisplayPreference pref)
@@ -272,10 +298,16 @@ namespace Shixu
                 deskLastMatchedPhrase = parsed.MatchedPhrase;
                 if (!String.IsNullOrEmpty(parsed.MatchedPhrase)) deskTimeDismissed = false;
             }
-            bool show = !deskTimeDismissed && parsed.HasTime;
-            Find<Border>("DeskQuickCapsule").Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            if (show)
+            var capsule = Find<Border>("DeskQuickCapsule");
+            if (!deskTimeDismissed && parsed.HasTime)
+            {
                 Find<TextBlock>("DeskQuickCapsuleText").Text = "⏰ " + NaturalTimeParser.FormatCapsule(parsed.At, now);
+                capsule.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                capsule.Visibility = Visibility.Collapsed;
+            }
         }
 
         void SubmitDeskQuickCapture()
@@ -289,6 +321,7 @@ namespace Shixu
             bool useTime = !deskTimeDismissed && parsed.HasTime;
             string title = useTime || parsed.SuggestedImportant ? parsed.Title : raw;
             if (String.IsNullOrWhiteSpace(title)) title = raw;
+            string cat = String.IsNullOrEmpty(categoryScope) ? Entry.DefaultCategory : categoryScope;
             try
             {
                 agenda.Save(
@@ -298,7 +331,7 @@ namespace Shixu
                     useTime,
                     !useTime,
                     null,
-                    Entry.DefaultCategory,
+                    cat,
                     parsed.SuggestedImportant,
                     "");
                 input.Text = "";
@@ -314,9 +347,11 @@ namespace Shixu
 
         void SetBackground()
         {
-            double opacity = 1 - Find<Slider>("Transparency").Value / 100;
-            Find<Border>("Surface").Background = new SolidColorBrush(Palette.DeskSurface) { Opacity = opacity };
-            Find<Border>("DockedStrip").Background = new SolidColorBrush(Palette.DeskSurface) { Opacity = Math.Min(0.94, opacity + 0.12) };
+            double val = Find<Slider>("Transparency").Value;
+            double opacity = 1 - val / 100;
+            Find<Border>("Surface").Background = Palette.CreateHubSurfaceBrush(val);
+            Find<Border>("DockedStrip").Background = new SolidColorBrush(Palette.HubSurfaceTop) { Opacity = Math.Min(0.94, opacity + 0.12) };
+            Find<TextBlock>("DeskTransparencyLabel").Text = Math.Round(val).ToString(CultureInfo.InvariantCulture) + "%";
         }
 
         public void Refresh()
@@ -325,8 +360,10 @@ namespace Shixu
             rows.Children.Clear();
             int scope = Find<ComboBox>("Scope").SelectedIndex;
             bool includeDone = Find<CheckBox>("IncludeDone").IsChecked == true;
-            var filtered = agenda.Items.Where(e => (includeDone || !e.Completed) &&
-                (scope == 0 || (scope == 1 ? !e.Unscheduled && e.At.Date == DateTime.Today : e.Unscheduled)));
+            var filtered = agenda.Items.Where(e =>
+                (includeDone || !e.Completed)
+                && (String.IsNullOrEmpty(categoryScope) || String.Equals(e.EffectiveCategory, categoryScope, StringComparison.Ordinal))
+                && (scope == 0 || (scope == 1 ? !e.Unscheduled && e.At.Date == DateTime.Today : e.Unscheduled)));
             var entries = new DisplayPreference { SortMode = sortMode }.SortEntries(filtered, true);
 
             foreach (var entry in entries)
@@ -337,30 +374,36 @@ namespace Shixu
                 {
                     var bar = new Border
                     {
-                        Width = 4,
-                        CornerRadius = new CornerRadius(2),
-                        Margin = new Thickness(0, 2, 7, 2),
+                        Width = 3,
+                        Height = 16,
+                        CornerRadius = new CornerRadius(1.5),
+                        Margin = new Thickness(0, 0, 6, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
                         Background = Palette.TagAccent(current.ColorTag)
                     };
                     DockPanel.SetDock(bar, Dock.Left);
                     rowBox.Children.Add(bar);
                 }
-                var label = new StackPanel();
-                var titleText = (current.Important ? "★ " : "") + current.Title;
-                var title = new TextBlock { Foreground = Brushes.White, Text = titleText, TextWrapping = TextWrapping.Wrap, FontSize = 15 };
-                if (current.Completed) title.TextDecorations = TextDecorations.Strikethrough;
-                label.Children.Add(title);
-                label.Children.Add(new TextBlock { Text = Labels.DeskMeta(current), FontSize = 12, Foreground = Palette.DeskText, TextWrapping = TextWrapping.Wrap });
-                rowBox.Children.Add(label);
+                var titleText = (current.Important && !current.Completed ? "★ " : "") + current.Title;
+                var title = new TextBlock
+                {
+                    Foreground = current.Completed ? Palette.HubTextDone : Palette.HubText,
+                    Text = titleText,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontSize = 13.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                rowBox.Children.Add(title);
 
                 var toggle = new CheckBox
                 {
                     Content = rowBox,
                     IsChecked = current.Completed,
                     Tag = current.Id,
-                    Margin = new Thickness(1, 6, 6, 6),
+                    Opacity = current.Completed ? 0.62 : 0.94,
+                    Margin = new Thickness(2, 4, 4, 4),
                     VerticalContentAlignment = VerticalAlignment.Center,
-                    ToolTip = Labels.ReminderSummary(current, DateTime.Now)
+                    ToolTip = Labels.DeskMeta(current)
                 };
                 AutomationProperties.SetName(toggle, Labels.ActionPrefix(current) + current.Title);
                 toggle.Click += delegate

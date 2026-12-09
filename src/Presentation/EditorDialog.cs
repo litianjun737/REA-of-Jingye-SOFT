@@ -29,7 +29,7 @@ namespace Shixu
             ResourceDictionary resources)
         {
             var page = Layouts.Load("Editor.xaml");
-            page.Resources.MergedDictionaries.Add(resources);
+            if (resources != null) page.Resources.MergedDictionaries.Add(resources);
             window = new Window
             {
                 Title = existing == null ? "新建日程" : "编辑日程",

@@ -32,6 +32,33 @@ class Verify
         using (var file = File.Create(path)) png.Save(file);
     }
 
+    static void SnapshotOnDesktopBackdrop(FrameworkElement page, string path, int w, int h)
+    {
+        var backdrop = new Grid { Width = w, Height = h };
+        backdrop.Background = new LinearGradientBrush(
+            Color.FromRgb(22, 118, 210),
+            Color.FromRgb(10, 62, 138),
+            new Point(0, 0),
+            new Point(1, 1));
+        var glow = new Border
+        {
+            Width = w * 0.72,
+            Height = h * 0.45,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(-30, 0, 0, 0),
+            CornerRadius = new CornerRadius(14),
+            Background = new SolidColorBrush(Color.FromArgb(46, 120, 210, 255)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(72, 165, 232, 255)),
+            BorderThickness = new Thickness(1)
+        };
+        backdrop.Children.Add(glow);
+        var host = new Border { Padding = new Thickness(12), Child = page };
+        backdrop.Children.Add(host);
+        Snapshot(backdrop, path, w, h);
+        host.Child = null;
+    }
+
     static string[] Deliver(Agenda agenda, DateTime now)
     {
         var ids = new string[0];
@@ -480,6 +507,8 @@ class Verify
             WeekStartsOnSunday = true,
             MainTopmost = true,
             EnableGlobalHotkeys = false,
+            MainTransparency = 30,
+            PinnedCategories = new List<string> { "工作", "研发" },
             DeskPin = false,
             DeskTransparency = 35,
             DeskHasPosition = true,
@@ -491,12 +520,15 @@ class Verify
         var loaded = new XmlDisplayPreferenceStore(prefPath).Load();
         Check(loaded.CompletedEffect == CompletedDisplayMode.SinkBottom
             && loaded.WeekStartsOnSunday && loaded.MainTopmost && !loaded.EnableGlobalHotkeys
+            && Math.Abs(loaded.MainTransparency - 30) < 0.001
+            && loaded.PinnedCategories.SequenceEqual(new[] { "工作", "研发" })
             && !loaded.DeskPin && Math.Abs(loaded.DeskTransparency - 35) < 0.001
             && loaded.DeskHasPosition && Math.Abs(loaded.DeskLeft - 220) < 0.001,
             "XmlDisplayPreferenceStore persists and reloads all display preferences");
 
-        var clamped = new DisplayPreference { DeskTransparency = 99, MonthTransparency = 99, WeekTransparency = -5, DeskWidth = 100, DeskHeight = 50, EmbedOnDesktop = true, MainTopmost = true }.Normalize();
-        Check(Math.Abs(clamped.DeskTransparency - 65) < 0.001
+        var clamped = new DisplayPreference { MainTransparency = 99, DeskTransparency = 99, MonthTransparency = 99, WeekTransparency = -5, DeskWidth = 100, DeskHeight = 50, EmbedOnDesktop = true, MainTopmost = true }.Normalize();
+        Check(Math.Abs(clamped.MainTransparency - 65) < 0.001
+            && Math.Abs(clamped.DeskTransparency - 65) < 0.001
             && Math.Abs(clamped.MonthTransparency - 65) < 0.001
             && Math.Abs(clamped.WeekTransparency - 0) < 0.001
             && Math.Abs(clamped.DeskWidth - DisplayPreference.DefaultDeskWidth) < 0.001
@@ -514,7 +546,7 @@ class Verify
             && new DisplayPreference { WeekStartsOnSunday = true }.WeekStartOf(tue) == new DateTime(2026, 12, 6),
             "WeekStartOf supports Monday and Sunday start preferences");
 
-        // 3. 完成显示效果（划线 / 沉底 / 隐藏）与底层完成状态解耦
+        // 3. 完成显示效果（沉底 / 划线 / 隐藏）与底层完成状态解耦 + 主窗按需透明度调节
         var prefAgenda = new Agenda(new InMemoryAgendaStore());
         var d0 = DateTime.Today;
         var doneId = prefAgenda.Save(null, "早间已完成", d0.AddHours(9), false, false, null, "工作");
@@ -522,33 +554,36 @@ class Verify
         var open1 = prefAgenda.Save(null, "上午未完成", d0.AddHours(10), true, false, null, "工作");
         var open2 = prefAgenda.Save(null, "下午未完成", d0.AddHours(14), true, false, null, "研发");
 
-        var pStore = new InMemoryDisplayPreferenceStore(DisplayPreference.CreateDefault());
+        var mainPrefPath = Path.Combine(root, "main-hub-pref.xml");
+        var pStore = new XmlDisplayPreferenceStore(mainPrefPath);
         var pWin = new Planner(prefAgenda, null, pStore);
         var pPage = pWin.Page;
         pWin.Content = null;
         var rows = (StackPanel)pPage.FindName("Rows");
-        Check(rows.Children.Count == 3 && FindFirstCheckBoxTag(rows.Children[0]) == doneId,
-            "Strikethrough mode keeps chronological order in day view");
-
-        pWin.ApplyDisplayPreference(new DisplayPreference { CompletedEffect = CompletedDisplayMode.SinkBottom, WeekStartsOnSunday = true });
         Check(rows.Children.Count == 3
             && FindFirstCheckBoxTag(rows.Children[0]) == open1
             && FindFirstCheckBoxTag(rows.Children[2]) == doneId,
-            "SinkBottom mode sinks completed items to bottom without altering data");
+            "Hub defaults to SinkBottom mode sinking completed items below active items");
 
-        var weekLabel = ((TextBlock)pPage.FindName("RangeLabel")).Text;
-        var expectedSunStart = new DisplayPreference { WeekStartsOnSunday = true }.WeekStartOf(d0);
-        Check(weekLabel.StartsWith(expectedSunStart.ToString("M.d")),
-            "WeekStartsOnSunday updates planner week bar range");
+        ((Button)pPage.FindName("EffectStrikeItem")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(rows.Children.Count == 3 && FindFirstCheckBoxTag(rows.Children[0]) == doneId,
+            "Strikethrough mode keeps chronological order in primary hub");
 
-        pWin.ApplyDisplayPreference(new DisplayPreference { CompletedEffect = CompletedDisplayMode.Hide });
+        ((Button)pPage.FindName("EffectHideItem")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(rows.Children.Count == 2 && prefAgenda.Items.Single(e => e.Id == doneId).Completed,
-            "Hide mode hides completed items in day view while preserving Completed state");
-        ((Button)pPage.FindName("DoneView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(rows.Children.Count == 1,
-            "DoneView still displays completed items even when day view hides them");
+            "Hide mode hides completed items in primary hub while preserving Completed state");
 
-        // 3b. 排序模式（按时间 / 按重要度 / 按标题）主窗切换、持久化与浮窗联动
+        var donePopout = new TimelineWindow(prefAgenda, pStore, delegate { }, 1);
+        Check(((StackPanel)donePopout.Page.FindName("TimelineRows")).Children.Count == 1,
+            "TimelineWindow completed tab still displays completed items even when hub hides them");
+
+        var mainSlider = (Slider)pPage.FindName("MainTransparencySlider");
+        mainSlider.Value = 38;
+        Check(Math.Abs(((Border)pPage.FindName("MainSurface")).Background.Opacity - 0.62) < 0.001
+            && Math.Abs(new XmlDisplayPreferenceStore(mainPrefPath).Load().MainTransparency - 38) < 0.001,
+            "On-demand MainTransparencySlider updates glass surface opacity and persists preference");
+
+        // 3b. 排序模式（按时间 / 按重要度 / 按标题）主窗浮层切换、持久化与浮窗联动
         var sortAgenda = new Agenda(new InMemoryAgendaStore());
         var sEarly = sortAgenda.Save(null, "B早间常规", d0.AddHours(9), false, false, null, "工作", false, "");
         var sImp = sortAgenda.Save(null, "Z晚间重要", d0.AddHours(19), true, false, null, "工作", true, "coral");
@@ -559,23 +594,23 @@ class Verify
         var sortPage = sortWin.Page;
         sortWin.Content = null;
         var sortRows = (StackPanel)sortPage.FindName("Rows");
-        var sortBox = (ComboBox)sortPage.FindName("SortModeFilter");
         Check(FindFirstCheckBoxTag(sortRows.Children[0]) == sEarly,
-            "SortModeFilter defaults to chronological ByTime order");
+            "Primary hub defaults to chronological ByTime order");
 
-        sortBox.SelectedIndex = (int)EntrySortMode.ByImportance;
+        ((Button)sortPage.FindName("SortByImpItem")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(FindFirstCheckBoxTag(sortRows.Children[0]) == sImp
             && new XmlDisplayPreferenceStore(sortPrefPath).Load().SortMode == EntrySortMode.ByImportance,
-            "SortModeFilter ByImportance promotes important entry first and persists preference");
+            "CategoryMorePopup SortByImpItem promotes important entry first and persists preference");
 
-        var sortDesk = new DeskList(sortAgenda, delegate { }, sortStore);
+        var sortDesk = new DeskList(sortAgenda, delegate { }, sortStore, "工作");
         var sortDeskRows = (StackPanel)sortDesk.Page.FindName("DeskRows");
-        Check((string)((CheckBox)sortDeskRows.Children[0]).Tag == sImp,
-            "DeskList honors persisted ByImportance sort mode");
+        Check((string)((CheckBox)sortDeskRows.Children[0]).Tag == sImp
+            && ((TextBlock)sortDesk.Page.FindName("DeskHeaderTitle")).Text.Contains("工作"),
+            "Category-scoped DeskList honors persisted ByImportance sort mode");
 
-        sortBox.SelectedIndex = (int)EntrySortMode.ByTitle;
+        ((Button)sortPage.FindName("SortByTitleItem")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(FindFirstCheckBoxTag(sortRows.Children[0]) == sAlpha,
-            "SortModeFilter ByTitle sorts entries alphabetically");
+            "CategoryMorePopup SortByTitleItem sorts entries alphabetically");
 
         // 4. DeskList 偏好持久化与重建恢复
         var deskPrefPath = Path.Combine(root, "desk-pref.xml");
@@ -640,11 +675,19 @@ class Verify
         var pPage = p.Page;
         p.Content = null;
 
-        Check(pPage.FindName("MonthWidget") != null
+        Check(pPage.FindName("CalendarHubButton") != null
             && pPage.FindName("WeekWidget") != null
-            && pPage.FindName("EmbedToggleButton") != null
-            && pPage.FindName("Import") != null,
-            "Main.xaml exposes MonthWidget, WeekWidget, EmbedToggleButton, and Import");
+            && pPage.FindName("MainMenuButton") != null
+            && pPage.FindName("MoreToolsButton") != null
+            && pPage.FindName("CategoryMoreButton") != null
+            && pPage.FindName("MenuImportBackup") != null
+            && pPage.FindName("HistoryTimelineButton") != null
+            && pPage.FindName("RemindersViewButton") != null
+            && pPage.FindName("SearchToggleButton") != null
+            && pPage.FindName("Add") != null
+            && pPage.FindName("Capture") != null
+            && pPage.FindName("CollapseToggleButton") != null,
+            "Main.xaml exposes primary hub navigation, calendar, tools, backup, and collapse controls");
 
         // BackupController 导出与幂等导入合并验证
         var backupXml = Path.Combine(root, "backup-merge.xml");
@@ -658,14 +701,24 @@ class Verify
         bool embeddedOn = p.ToggleEmbedDesktop();
         var afterEmbed = new XmlDisplayPreferenceStore(prefPath).Load();
         Check(embeddedOn && afterEmbed.EmbedOnDesktop && !afterEmbed.MainTopmost && !p.ShowInTaskbar
-            && Convert.ToString(((Button)pPage.FindName("EmbedToggleButton")).Content).Contains("开"),
+            && ((CheckBox)pPage.FindName("EmbedMenuCheck")).IsChecked == true,
             "ToggleEmbedDesktop activates desktop embed mode, hides taskbar entry, and persists");
 
         bool embeddedOff = p.ToggleEmbedDesktop();
         var afterRestore = new XmlDisplayPreferenceStore(prefPath).Load();
         Check(!embeddedOff && !afterRestore.EmbedOnDesktop && p.ShowInTaskbar
-            && Convert.ToString(((Button)pPage.FindName("EmbedToggleButton")).Content).Contains("关"),
+            && ((CheckBox)pPage.FindName("EmbedMenuCheck")).IsChecked == false,
             "ToggleEmbedDesktop cleanly restores normal window mode");
+
+        double fullHubHeight = p.Height;
+        p.ToggleCollapse();
+        Check(p.IsCollapsed && Math.Abs(p.Height - 36) < 0.5
+            && ((Grid)pPage.FindName("ListSection")).Visibility == Visibility.Collapsed,
+            "Primary hub ToggleCollapse shrinks to 36px top bar");
+        p.ToggleCollapse();
+        Check(!p.IsCollapsed && Math.Abs(p.Height - fullHubHeight) < 1.0
+            && ((Grid)pPage.FindName("ListSection")).Visibility == Visibility.Visible,
+            "Primary hub ToggleCollapse expands cleanly back to original height");
 
         // 透明月历挂件验证与离屏截图
         DateTime? monthPicked = null;
@@ -772,21 +825,19 @@ class Verify
             && AgendaTransfer.ExportJson(snap).Contains("\"timeline\":"),
             "markdown and json export include timeline audit trail");
 
-        // 3. WPF 时间轴视图渲染、筛选与离屏截图
+        // 3. 独立按需弹出 TimelineWindow 渲染、筛选、完成历史切换与离屏截图
         var dispStore = new InMemoryDisplayPreferenceStore(DisplayPreference.CreateDefault());
-        var win = new Planner(reloaded, null, dispStore);
-        var page = win.Page;
-        win.Content = null;
+        var tlWin = new TimelineWindow(reloaded, dispStore, delegate { }, 0);
+        var page = tlWin.Page;
+        tlWin.Content = null;
         page.Language = XmlLanguage.GetLanguage("zh-CN");
-        ((Button)page.FindName("TimelineView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(((Border)page.FindName("TimelineFilterBar")).Visibility == Visibility.Visible
-            && ((Border)page.FindName("QuickBar")).Visibility == Visibility.Collapsed
-            && ((TextBlock)page.FindName("Count")).Text == "9 条",
-            "TimelineView switches header, shows filter bar, and displays all timeline records");
-        Snapshot(page, Path.Combine(outDir, "timeline-preview.png"), 960, 625);
+            && ((TextBlock)page.FindName("TimelineCount")).Text == "9 条",
+            "TimelineWindow shows filter bar and displays all timeline records");
+        Snapshot(page, Path.Combine(outDir, "timeline-preview.png"), 760, 560);
 
         ((ComboBox)page.FindName("TimelineOpFilter")).SelectedIndex = 2; // 完成
-        Check(((TextBlock)page.FindName("Count")).Text == "2 条",
+        Check(((TextBlock)page.FindName("TimelineCount")).Text == "2 条",
             "TimelineOpFilter filters visible timeline rows by operation");
         ((ComboBox)page.FindName("TimelineOpFilter")).SelectedIndex = 0;
 
@@ -795,6 +846,11 @@ class Verify
         editCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(reloaded.RecordEditsInTimeline && dispStore.Load().RecordEditsInTimeline,
             "TimelineRecordEditsCheck persists audit edit switch to display preferences");
+
+        tlWin.SelectTab(1);
+        Check(((Border)page.FindName("TimelineFilterBar")).Visibility == Visibility.Collapsed
+            && ((TextBlock)page.FindName("TimelineCount")).Text == "2 项",
+            "TimelineWindow completed tab lists completed entries and recurring history");
 
         // 4. 核心保护不变量：清理时间轴绝不破坏周期完成记录与最近一期撤回！
         var compRecord = reloaded.Completions.Single(c => c.EntryId == recId);
@@ -890,33 +946,49 @@ class Verify
             VerifyTimelineAuditAndProtection(args[0], args[1]);
             VerifyDesktopEmbedAndCalendarWidgets(args[0], args[1]);
 
-            // WPF UI, DeskList, CaptureDialog, Category/Search, and Offscreen Snapshots
+            // WPF Primary Translucent Hub, External Category Tabs, DeskList, CaptureDialog, and Offscreen Snapshots
             var sample = new Agenda(Path.Combine(args[0], "sample.xml"));
             var today = DateTime.Today;
-            sample.Complete(sample.Save(null, "整理本周项目清单", today.AddHours(9), false, false, null, "工作"), true);
-            sample.SaveWithAssignment(null, "讨论日历视图设计", today.AddHours(10).AddMinutes(30), true, false, null, "工作",
+            sample.SaveWithAssignment(null, "讨论桌面主控台视觉方案与字体对比", today.AddHours(10).AddMinutes(30), true, false, null, "工作",
                 TeamCompletionMode.All, new[] { "产品", "设计" }, true, "teal");
-            sample.Save(null, "复核改期提醒用例", today.AddHours(14), true, false,
+            sample.Save(null, "复核改期提醒与周期撤回用例", today.AddHours(14), true, false,
                 new RecurrenceRule { Frequency = RecurrenceFrequency.Weekly, Interval = 1 }, "研发", false, "amber");
-            sample.Save(null, "留半小时读书", today.AddHours(20), false, false, null, "个人");
+            sample.Save(null, "核对月历挂件与周视图联动边界", today.AddHours(16), true, false, null, "研发", false, "");
+            sample.Save(null, "整理本周客户跟进纪要", today.AddHours(17).AddMinutes(30), false, false, null, "工作", false, "");
+            sample.Save(null, "晚间留半小时阅读架构笔记", today.AddHours(20), false, false, null, "个人", false, "");
+            sample.Complete(sample.Save(null, "整理本周项目清单", today.AddHours(9), false, false, null, "工作"), true);
+            sample.Complete(sample.Save(null, "确认旧版 XML 数据迁移兼容", today.AddHours(11), false, false, null, "研发"), true);
+            sample.Complete(sample.Save(null, "更新本地备份恢复指南", today.AddHours(13), false, false, null, "工作"), true);
 
             var planner = new Planner(sample);
             var page = planner.Page;
             planner.Content = null;
             page.Language = XmlLanguage.GetLanguage("zh-CN");
-            Check(((StackPanel)page.FindName("Rows")).Children.Count == 4, "day view shows four fixtures");
-            Snapshot(page, Path.Combine(args[1], "preview.png"), 1000, 700);
+            Check(((StackPanel)page.FindName("Rows")).Children.Count == 8, "primary translucent hub renders all eight synthetic fixtures");
+            Check(((StackPanel)page.FindName("CategoryTabs")).Children.Count == 6, "external left category tabs include All, Default + three categories, and + add button");
+            SnapshotOnDesktopBackdrop(page, Path.Combine(args[1], "preview.png"), 480, 740);
 
-            ((TextBox)page.FindName("SearchInput")).Text = "日历";
+            planner.SelectCategory("工作");
+            var tabsPanel = (StackPanel)page.FindName("CategoryTabs");
+            var workTab = tabsPanel.Children.OfType<Border>().Single(br => String.Equals(Convert.ToString(br.ToolTip), "工作", StringComparison.Ordinal));
+            var devTab = tabsPanel.Children.OfType<Border>().Single(br => String.Equals(Convert.ToString(br.ToolTip), "研发", StringComparison.Ordinal));
+            Check(Math.Abs(workTab.Width - 86) < 0.5 && Math.Abs(devTab.Width - 52) < 0.5
+                && ((StackPanel)page.FindName("Rows")).Children.Count == 4,
+                "selecting external category bookmark expands active tab outward and filters list");
+            planner.SelectCategory("");
+
+            ((Button)page.FindName("SearchToggleButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((Border)page.FindName("SearchBar")).Visibility == Visibility.Visible, "search toggle opens inline search bar on demand");
+            ((TextBox)page.FindName("SearchInput")).Text = "月历";
             Check(((StackPanel)page.FindName("Rows")).Children.Count == 1, "search input filters visible rows");
-            ((TextBox)page.FindName("SearchInput")).Text = "";
+            ((Button)page.FindName("ClearSearchButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((Border)page.FindName("SearchBar")).Visibility == Visibility.Collapsed && ((StackPanel)page.FindName("Rows")).Children.Count == 8,
+                "clearing search collapses search bar and restores hub rows");
 
-            ((Button)page.FindName("DoneView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(((StackPanel)page.FindName("Rows")).Children.Count == 1, "completed view");
-            ((Button)page.FindName("PendingView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(((StackPanel)page.FindName("Rows")).Children.Count == 3, "pending view");
-            ((Button)page.FindName("Next")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(((StackPanel)page.FindName("Empty")).Visibility == Visibility.Visible, "week navigation / empty state");
+            ((Button)page.FindName("RemindersViewButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((StackPanel)page.FindName("Rows")).Children.Count == 3, "reminders bottom-dock toggle isolates open scheduled reminders");
+            ((Button)page.FindName("RemindersViewButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((StackPanel)page.FindName("Rows")).Children.Count == 8, "toggling reminders button again returns to full category list");
 
             var editor = Layouts.Load("Editor.xaml");
             Check(editor.FindName("SaveButton") != null && editor.FindName("TimeInput") != null
@@ -954,14 +1026,14 @@ class Verify
             var unscheduledIds = sample.Items.Where(e => e.Unscheduled).Select(e => e.Id).ToArray();
             Check(!Deliver(sample, today.AddYears(1)).Intersect(unscheduledIds).Any(), "unscheduled not notified");
 
-            var desk = new DeskList(sample, delegate { ((Button)page.FindName("PendingView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); });
+            var desk = new DeskList(sample, delegate { planner.Paint(false); });
             var deskRows = (StackPanel)desk.Page.FindName("DeskRows");
             ((ComboBox)desk.Page.FindName("Scope")).SelectedIndex = 2;
             Check(deskRows.Children.Count == 2, "desktop filters unscheduled");
             var toggle = deskRows.Children.OfType<CheckBox>().Single(c => (string)c.Tag == unscheduled.Id);
             toggle.IsChecked = true;
             toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(deskRows.Children.Count == 1 && ((StackPanel)page.FindName("Rows")).Children.Count == 4 &&
+            Check(deskRows.Children.Count == 1 && ((StackPanel)page.FindName("Rows")).Children.Count == 10 &&
                 new Agenda(Path.Combine(args[0], "sample.xml")).Items.Single(e => e.Id == unscheduled.Id).Completed,
                 "desktop check updates shared main view and disk");
 
@@ -976,7 +1048,7 @@ class Verify
             var slider = (Slider)desk.Page.FindName("Transparency");
             slider.Value = 45;
             Check(Math.Abs(((Border)desk.Page.FindName("Surface")).Background.Opacity - .55) < .001 && desk.Page.Opacity == 1,
-                "background transparency preserves content opacity");
+                "on-demand popup transparency slider preserves content opacity");
             var pin = (CheckBox)desk.Page.FindName("Pin");
             pin.IsChecked = false;
             pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -985,10 +1057,10 @@ class Verify
             sample.Save(unscheduled.Id, unscheduled.Title, b, true);
             Check(!sample.Items.Single(e => e.Id == unscheduled.Id).Unscheduled, "captured task can be scheduled");
             ((ComboBox)desk.Page.FindName("Scope")).SelectedIndex = 0;
-            slider.Value = 15;
+            slider.Value = 22;
             var deskPage = desk.Page;
             desk.Content = null;
-            Snapshot(deskPage, Path.Combine(args[1], "desktop-preview.png"), 360, 720);
+            SnapshotOnDesktopBackdrop(deskPage, Path.Combine(args[1], "desktop-preview.png"), 384, 740);
 
             var scheduledToggle = deskRows.Children.OfType<CheckBox>().Single(c => (string)c.Tag == unscheduled.Id);
             scheduledToggle.IsChecked = true;
@@ -1008,12 +1080,14 @@ class Verify
                 && afterDeskRecur.Items.Single(e => e.Id == recurringId).At > DateTime.Now,
                 "desktop completion of recurring item logs history and advances schedule");
 
-            ((Button)page.FindName("DoneView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(((StackPanel)page.FindName("Rows")).Children.Count == 3,
-                "done view shows recurring completion history alongside completed one-offs");
+            var historyWin = new TimelineWindow(sample, null, delegate { }, 1);
+            Check(((StackPanel)historyWin.Page.FindName("TimelineRows")).Children.Count == 5,
+                "TimelineWindow completed tab shows recurring completion history alongside completed one-offs");
 
-            // Inline quick capture in main window (NLP capsule, dismiss, preset micro-panel) and desk window
-            ((Button)page.FindName("PendingView")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // Expandable quiet "新增待办" bar in primary hub (NLP capsule, dismiss, preset micro-panel, auto-collapse)
+            ((Button)page.FindName("QuickAddTrigger")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((Border)page.FindName("QuickInputPanel")).Visibility == Visibility.Visible,
+                "quiet 新增待办 trigger expands inline quick capture panel");
             var quickInput = (TextBox)page.FindName("QuickInput");
             quickInput.Text = "明天下午3点 同步进度";
             Check(((WrapPanel)page.FindName("QuickCapsuleBar")).Visibility == Visibility.Visible
@@ -1023,9 +1097,11 @@ class Verify
             ((Button)page.FindName("QuickClearTime")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ((Button)page.FindName("QuickAddButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var dismissedEntry = sample.Items.Single(e => e.Title == "明天下午3点 同步进度");
-            Check(dismissedEntry.Unscheduled && !dismissedEntry.Reminder,
-                "dismissing quick capsule saves entry as unscheduled todo");
+            Check(dismissedEntry.Unscheduled && !dismissedEntry.Reminder
+                && ((Border)page.FindName("QuickInputPanel")).Visibility == Visibility.Collapsed,
+                "dismissing quick capsule saves unscheduled todo and auto-collapses bar");
 
+            ((Button)page.FindName("QuickAddTrigger")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ((Button)page.FindName("QuickPanelToggle")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(((Border)page.FindName("QuickPanel")).Visibility == Visibility.Visible,
                 "quick preset micro-panel expands on toggle");

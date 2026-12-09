@@ -13,7 +13,8 @@ $common = @('/nologo','/optimize+','/codepage:65001','/reference:System.Xaml.dll
     '/resource:src\ReminderSettings.xaml,ReminderSettings.xaml',
     '/resource:src\DisplaySettings.xaml,DisplaySettings.xaml',
     '/resource:src\MonthCalendar.xaml,MonthCalendar.xaml',
-    '/resource:src\WeekBar.xaml,WeekBar.xaml')
+    '/resource:src\WeekBar.xaml,WeekBar.xaml',
+    '/resource:src\Timeline.xaml,Timeline.xaml')
 # 源码按目录递归纳入，新增文件不必再登记到清单里。
 $entry = Join-Path $PSScriptRoot 'src\App.cs'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Recurse -Filter '*.cs' |

@@ -9,16 +9,21 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace Shixu
 {
     /// <summary>
-    /// 主窗口协调器：负责视图导航、筛选状态、挂件/托盘宿主与到点轮询调度。
-    /// 行视图构建交由 AgendaRowBuilder，内联快录交由 QuickCaptureController，导入导出交由 BackupController。
+    /// 「时序」深冷蓝半透明竖条主控台：
+    /// 左侧外挂分类书签耳标，顶/底极简线框图标按需唤出日历、时间轴、搜索、提取、外观透明度与设置。
+    /// 彻底移除常驻透明度滑块；所有复杂功能均委托给独立协作器/子窗，保持高内聚低耦合。
     /// </summary>
     public class Planner : Window
     {
+        const double TabGutterWidth = 88;
+        const double DefaultPanelWidth = 356;
+        const double CollapsedHeight = 36;
         static readonly CultureInfo Zh = CultureInfo.GetCultureInfo("zh-CN");
 
         readonly Agenda agenda;
@@ -26,6 +31,7 @@ namespace Shixu
         readonly IDisplayPreferenceStore displayStore;
         readonly GlobalHotkeys hotkeys;
         readonly DesktopEmbed desktopEmbed;
+        readonly WindowSnapGuard snapGuard;
         readonly AgendaRowBuilder rowBuilder;
         readonly QuickCaptureController quickCapture;
         readonly DispatcherTimer timer = new DispatcherTimer();
@@ -33,24 +39,25 @@ namespace Shixu
 
         ReminderPolicy policy;
         DisplayPreference displayPref;
-        DateTime day = DateTime.Today;
-        string view = "day";
-        string selectedCategory = "";
+        string selectedCategory = ""; // "" 表示「全部」
+        string viewMode = "list";     // "list" | "reminders" | "day"
+        DateTime filterDay = DateTime.Today;
         string searchQuery = "";
-        bool updatingFilter;
+        bool updatingPopups;
+        bool isCollapsed;
+        double expandedHeight;
+
         DeskList desk;
         MonthCalendarWidget monthWidget;
         WeekBarWidget weekWidget;
+        TimelineWindow timelineWindow;
         TrayHost tray;
         bool exitingApp;
         DateTime lastDay = DateTime.Today;
 
-        T Find<T>(string name) where T : FrameworkElement { return (T)Page.FindName(name); }
+        public bool IsCollapsed { get { return isCollapsed; } }
 
-        static TextBlock Text(string content, double size, Brush color)
-        {
-            return new TextBlock { Text = content, FontSize = size, Foreground = color, VerticalAlignment = VerticalAlignment.Center };
-        }
+        T Find<T>(string name) where T : FrameworkElement { return (T)Page.FindName(name); }
 
         public Planner(Agenda agenda, IReminderPolicyStore policyStore = null, IDisplayPreferenceStore displayStore = null)
         {
@@ -62,11 +69,27 @@ namespace Shixu
             this.agenda.RecordEditsInTimeline = this.displayPref.RecordEditsInTimeline;
             this.hotkeys = new GlobalHotkeys(this, ToggleMainWindow, FocusQuickCapture);
             this.desktopEmbed = new DesktopEmbed(this);
+            this.snapGuard = new WindowSnapGuard(this);
 
-            Title = "时序 · 本地日程簿";
-            Width = 1000; Height = 720; MinWidth = 800; MinHeight = 560;
+            Title = "时序 · 桌面日程主控台";
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.CanResizeWithGrip;
+            MinWidth = TabGutterWidth + 300;
+            MaxWidth = TabGutterWidth + 520;
+            MinHeight = CollapsedHeight;
+
+            var area = SystemParameters.WorkArea;
+            double maxAllowedHeight = Math.Max(420, Math.Min(860, area.Height - 36));
+            MaxHeight = maxAllowedHeight;
+            Width = TabGutterWidth + DefaultPanelWidth;
+            expandedHeight = Math.Min(700, maxAllowedHeight);
+            Height = expandedHeight;
+            Left = Math.Max(area.Left, area.Right - Width - 22);
+            Top = area.Top + 18;
+
             Topmost = !displayPref.EmbedOnDesktop && displayPref.MainTopmost;
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Language = XmlLanguage.GetLanguage("zh-CN");
             Page = Layouts.Load("Main.xaml");
             Content = Page;
@@ -76,15 +99,18 @@ namespace Shixu
                 Page,
                 agenda,
                 delegate { return selectedCategory; },
-                delegate { return view; },
-                delegate { return day; },
                 Warn,
                 delegate { Paint(); });
 
-            WireNavigationAndTools();
-            WireTimelineControls();
+            WireTopAndBottomActions();
+            WirePopups();
+            WindowSnapGuard.EnableSmoothDrag(this, Find<Border>("TopGrip"), null, delegate
+            {
+                if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+            });
+
             PreviewKeyDown += OnWindowShortcut;
-            SyncEmbedButton();
+            ApplySurfaceVisuals();
 
             timer.Interval = TimeSpan.FromSeconds(1);
             timer.Tick += delegate { CheckDue(false); };
@@ -109,68 +135,517 @@ namespace Shixu
                 timer.Stop();
                 hotkeys.Dispose();
                 desktopEmbed.Dispose();
+                snapGuard.Dispose();
                 if (tray != null) { tray.Dispose(); tray = null; }
                 if (desk != null) desk.Close();
                 if (monthWidget != null) monthWidget.Close();
                 if (weekWidget != null) weekWidget.Close();
+                if (timelineWindow != null) timelineWindow.Close();
             };
             Paint();
         }
 
-        void WireNavigationAndTools()
+        void WireTopAndBottomActions()
         {
-            Find<Button>("DayView").Click += delegate { Pick("day", day); };
-            Find<Button>("PendingView").Click += delegate { Pick("pending", day); };
-            Find<Button>("DoneView").Click += delegate { Pick("done", day); };
-            Find<Button>("TimelineView").Click += delegate { Pick("timeline", day); };
-            Find<Button>("Prev").Click += delegate { MoveWeek(-7); };
-            Find<Button>("Next").Click += delegate { MoveWeek(7); };
-            Find<Button>("Today").Click += delegate { Pick("day", DateTime.Today); };
+            Find<Button>("ReminderBellButton").Click += delegate
+            {
+                viewMode = viewMode == "reminders" ? "list" : "reminders";
+                Paint(false);
+            };
+            Find<Button>("BackupMenuButton").Click += delegate { OpenAppearancePopup(Find<Button>("BackupMenuButton")); };
+            Find<Button>("MainMenuButton").Click += delegate { OpenAppearancePopup(Find<Button>("MainMenuButton")); };
+            Find<Button>("CollapseToggleButton").Click += delegate { ToggleCollapse(); };
+            Find<Button>("CalendarHubButton").Click += delegate { OpenMonthWidget(); };
+            Find<Button>("CategoryMoreButton").Click += delegate { OpenCategoryMorePopup(); };
+
+            Find<Button>("Dismiss").Click += delegate { Find<Border>("Notice").Visibility = Visibility.Collapsed; };
+            Find<Button>("EmptyAdd").Click += delegate { quickCapture.ExpandAndFocus(); };
+
+            // 搜索条按需显隐
+            var searchInput = Find<TextBox>("SearchInput");
+            searchInput.TextChanged += delegate
+            {
+                searchQuery = searchInput.Text ?? "";
+                Find<TextBlock>("SearchPlaceholder").Visibility = String.IsNullOrEmpty(searchQuery) ? Visibility.Visible : Visibility.Collapsed;
+                Paint(false);
+            };
+            Find<Button>("ClearSearchButton").Click += delegate
+            {
+                searchInput.Text = "";
+                Find<Border>("SearchBar").Visibility = Visibility.Collapsed;
+                Paint(false);
+            };
+
+            // 底部左侧 3 枚视图图标
+            Find<Button>("RemindersViewButton").Click += delegate
+            {
+                viewMode = viewMode == "reminders" ? "list" : "reminders";
+                Paint(false);
+            };
+            Find<Button>("HistoryTimelineButton").Click += delegate { OpenTimelineWindow(0); };
+            Find<Button>("SearchToggleButton").Click += delegate { ToggleSearchBar(); };
+
+            // 底部右侧 4 枚工具图标：+ 完整新建 / 文本提取 / 周挂件 / ⋮ 透明度与更多
             Find<Button>("Add").Click += delegate { Edit(null); };
-            Find<Button>("EmptyAdd").Click += delegate { Edit(null); };
-
-            Find<ComboBox>("CategoryFilter").SelectionChanged += delegate
-            {
-                if (updatingFilter) return;
-                var filter = Find<ComboBox>("CategoryFilter");
-                selectedCategory = filter.SelectedIndex <= 0 ? "" : Convert.ToString(filter.SelectedItem);
-                Paint(false);
-            };
-            Find<ComboBox>("SortModeFilter").SelectionChanged += delegate
-            {
-                if (updatingFilter) return;
-                var sortBox = Find<ComboBox>("SortModeFilter");
-                var nextMode = (EntrySortMode)Math.Max(0, sortBox.SelectedIndex);
-                if (nextMode == displayPref.SortMode) return;
-                displayPref.SortMode = nextMode;
-                displayPref = displayPref.Normalize();
-                try { displayStore.Save(displayPref); } catch { }
-                if (desk != null) desk.ApplyPreference(displayPref);
-                Paint(false);
-            };
-            Find<TextBox>("SearchInput").TextChanged += delegate
-            {
-                searchQuery = Find<TextBox>("SearchInput").Text ?? "";
-                Paint(false);
-            };
-
-            Find<Button>("Float").Click += delegate { OpenDeskWidget(); };
-            Find<Button>("MonthWidget").Click += delegate { OpenMonthWidget(); };
-            Find<Button>("WeekWidget").Click += delegate { OpenWeekWidget(); };
-            Find<Button>("EmbedToggleButton").Click += delegate { ToggleEmbedDesktop(); };
             Find<Button>("Capture").Click += delegate
             {
                 var capture = new CaptureDialog(agenda, selectedCategory) { Owner = this };
-                if (capture.ShowDialog() == true) Pick("pending", day);
+                if (capture.ShowDialog() == true) Paint();
             };
-            Find<Button>("Export").Click += delegate { BackupController.ExportDialog(this, agenda, Warn); };
-            Find<Button>("Import").Click += delegate
+            Find<Button>("WeekWidget").Click += delegate { OpenWeekWidget(); };
+            Find<Button>("MoreToolsButton").Click += delegate { OpenAppearancePopup(Find<Button>("MoreToolsButton")); };
+        }
+
+        void WirePopups()
+        {
+            // 按需外观与透明度浮层
+            var slider = Find<Slider>("MainTransparencySlider");
+            slider.ValueChanged += delegate
             {
+                Find<TextBlock>("MainTransparencyValue").Text = Math.Round(slider.Value).ToString(CultureInfo.InvariantCulture) + "%";
+                if (updatingPopups) return;
+                displayPref.MainTransparency = Math.Round(slider.Value);
+                displayPref = displayPref.Normalize();
+                ApplySurfaceVisuals();
+                try { displayStore.Save(displayPref); } catch { }
+            };
+
+            var embedCheck = Find<CheckBox>("EmbedMenuCheck");
+            embedCheck.Click += delegate { ToggleEmbedDesktop(); };
+
+            var topCheck = Find<CheckBox>("TopmostMenuCheck");
+            topCheck.Click += delegate
+            {
+                var next = displayStore.Load();
+                next.MainTopmost = topCheck.IsChecked == true;
+                if (next.MainTopmost) next.EmbedOnDesktop = false;
+                next = next.Normalize();
+                displayStore.Save(next);
+                ApplyDisplayPreference(next);
+            };
+
+            var lockCheck = Find<CheckBox>("LockMenuCheck");
+            lockCheck.Click += delegate
+            {
+                var next = displayStore.Load();
+                next.LockMainWindow = lockCheck.IsChecked == true;
+                next = next.Normalize();
+                displayStore.Save(next);
+                ApplyDisplayPreference(next);
+            };
+
+            Find<Button>("MenuReminderSettings").Click += delegate
+            {
+                Find<Popup>("AppearancePopup").IsOpen = false;
+                OpenReminderSettings();
+            };
+            Find<Button>("MenuDisplaySettings").Click += delegate
+            {
+                Find<Popup>("AppearancePopup").IsOpen = false;
+                OpenDisplaySettings();
+            };
+            Find<Button>("MenuExportBackup").Click += delegate
+            {
+                Find<Popup>("AppearancePopup").IsOpen = false;
+                BackupController.ExportDialog(this, agenda, Warn);
+            };
+            Find<Button>("MenuImportBackup").Click += delegate
+            {
+                Find<Popup>("AppearancePopup").IsOpen = false;
                 if (BackupController.ImportDialog(this, agenda, Warn)) Paint();
             };
-            Find<Button>("ReminderSettings").Click += delegate { OpenReminderSettings(); };
-            Find<Button>("DisplaySettings").Click += delegate { OpenDisplaySettings(); };
-            Find<Button>("Dismiss").Click += delegate { Find<Border>("Notice").Visibility = Visibility.Collapsed; };
+            Find<Button>("MenuExitApp").Click += delegate
+            {
+                Find<Popup>("AppearancePopup").IsOpen = false;
+                ExitApplication();
+            };
+
+            // 分类更多操作浮层（排序、已完成效果、云游、清理已完成）
+            Find<Button>("SortByTimeItem").Click += delegate { SetSortMode(EntrySortMode.ByTime); };
+            Find<Button>("SortByImpItem").Click += delegate { SetSortMode(EntrySortMode.ByImportance); };
+            Find<Button>("SortByTitleItem").Click += delegate { SetSortMode(EntrySortMode.ByTitle); };
+            Find<Button>("EffectSinkItem").Click += delegate { SetCompletedEffect(CompletedDisplayMode.SinkBottom); };
+            Find<Button>("EffectStrikeItem").Click += delegate { SetCompletedEffect(CompletedDisplayMode.Strikethrough); };
+            Find<Button>("EffectHideItem").Click += delegate { SetCompletedEffect(CompletedDisplayMode.Hide); };
+            Find<Button>("CloudWanderItem").Click += delegate
+            {
+                Find<Popup>("CategoryMorePopup").IsOpen = false;
+                OpenDeskWidget(selectedCategory);
+            };
+            Find<Button>("DeleteCompletedItem").Click += delegate
+            {
+                Find<Popup>("CategoryMorePopup").IsOpen = false;
+                ClearCompletedInCurrentCategory();
+            };
+
+            // 新建分类书签浮层
+            var newCatInput = Find<TextBox>("NewCategoryInput");
+            Action submitNewCat = delegate
+            {
+                string cat = (newCatInput.Text ?? "").Trim();
+                if (cat.Length == 0) return;
+                if (cat.Length > 40) cat = cat.Substring(0, 40);
+                var next = displayStore.Load();
+                if (!next.PinnedCategories.Contains(cat)) next.PinnedCategories.Add(cat);
+                next = next.Normalize();
+                displayStore.Save(next);
+                displayPref = next;
+                selectedCategory = cat;
+                viewMode = "list";
+                newCatInput.Text = "";
+                Find<Popup>("AddCategoryPopup").IsOpen = false;
+                Paint(false);
+            };
+            Find<Button>("ConfirmNewCategoryButton").Click += delegate { submitNewCat(); };
+            newCatInput.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter) { submitNewCat(); e.Handled = true; }
+            };
+        }
+
+        void OpenAppearancePopup(UIElement anchor)
+        {
+            updatingPopups = true;
+            try
+            {
+                Find<Slider>("MainTransparencySlider").Value = displayPref.MainTransparency;
+                Find<TextBlock>("MainTransparencyValue").Text = Math.Round(displayPref.MainTransparency).ToString(CultureInfo.InvariantCulture) + "%";
+                Find<CheckBox>("EmbedMenuCheck").IsChecked = displayPref.EmbedOnDesktop;
+                Find<CheckBox>("TopmostMenuCheck").IsChecked = !displayPref.EmbedOnDesktop && displayPref.MainTopmost;
+                Find<CheckBox>("LockMenuCheck").IsChecked = displayPref.LockMainWindow;
+            }
+            finally { updatingPopups = false; }
+            var popup = Find<Popup>("AppearancePopup");
+            popup.PlacementTarget = anchor;
+            popup.Placement = anchor == Find<Button>("MoreToolsButton") ? PlacementMode.Top : PlacementMode.Bottom;
+            popup.IsOpen = !popup.IsOpen;
+        }
+
+        void OpenCategoryMorePopup()
+        {
+            Find<Button>("SortByTimeItem").Content = (displayPref.SortMode == EntrySortMode.ByTime ? "✓ " : "   ") + "按时间排序";
+            Find<Button>("SortByImpItem").Content = (displayPref.SortMode == EntrySortMode.ByImportance ? "✓ " : "   ") + "按重要度排序";
+            Find<Button>("SortByTitleItem").Content = (displayPref.SortMode == EntrySortMode.ByTitle ? "✓ " : "   ") + "按标题排序";
+            Find<Button>("EffectSinkItem").Content = (displayPref.CompletedEffect == CompletedDisplayMode.SinkBottom ? "✓ " : "   ") + "柔灰沉底";
+            Find<Button>("EffectStrikeItem").Content = (displayPref.CompletedEffect == CompletedDisplayMode.Strikethrough ? "✓ " : "   ") + "保留划线";
+            Find<Button>("EffectHideItem").Content = (displayPref.CompletedEffect == CompletedDisplayMode.Hide ? "✓ " : "   ") + "隐藏已完成";
+            var popup = Find<Popup>("CategoryMorePopup");
+            popup.PlacementTarget = Find<Button>("CategoryMoreButton");
+            popup.IsOpen = !popup.IsOpen;
+        }
+
+        void SetSortMode(EntrySortMode mode)
+        {
+            Find<Popup>("CategoryMorePopup").IsOpen = false;
+            displayPref.SortMode = mode;
+            displayPref = displayPref.Normalize();
+            try { displayStore.Save(displayPref); } catch { }
+            if (desk != null) desk.ApplyPreference(displayPref);
+            Paint(false);
+        }
+
+        void SetCompletedEffect(CompletedDisplayMode mode)
+        {
+            Find<Popup>("CategoryMorePopup").IsOpen = false;
+            displayPref.CompletedEffect = mode;
+            displayPref = displayPref.Normalize();
+            try { displayStore.Save(displayPref); } catch { }
+            Paint(false);
+        }
+
+        void ClearCompletedInCurrentCategory()
+        {
+            var targets = agenda.Items.Where(e => e.Completed && !e.IsRecurring && MatchesCategory(e.EffectiveCategory)).ToList();
+            if (targets.Count == 0) { Warn("当前分类没有可清理的已完成条目"); return; }
+            int removed = 0;
+            foreach (var item in targets)
+            {
+                try { agenda.Delete(item.Id); removed++; }
+                catch { }
+            }
+            Warn("已清理 " + removed + " 条已完成待办（周期完成历史不受影响）");
+            Paint();
+        }
+
+        public void ToggleCollapse()
+        {
+            isCollapsed = !isCollapsed;
+            var vis = isCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            Find<ScrollViewer>("CategoryTabsHost").Visibility = vis;
+            Find<Border>("HeaderSection").Visibility = vis;
+            Find<StackPanel>("OverlayBanners").Visibility = vis;
+            Find<DockPanel>("CategoryHeaderSection").Visibility = vis;
+            Find<Grid>("QuickBar").Visibility = vis;
+            Find<Grid>("ListSection").Visibility = vis;
+            Find<Border>("BottomDock").Visibility = vis;
+            Find<System.Windows.Shapes.Path>("CollapseChevron").Data = Geometry.Parse(isCollapsed ? "M1.5,3 L6,7.5 L10.5,3" : "M1.5,7.5 L6,3 L10.5,7.5");
+            if (isCollapsed)
+            {
+                if (Height >= 200) expandedHeight = Height;
+                ResizeMode = ResizeMode.NoResize;
+                Height = CollapsedHeight;
+            }
+            else
+            {
+                ResizeMode = ResizeMode.CanResizeWithGrip;
+                Height = Math.Max(420, Math.Min(expandedHeight, MaxHeight));
+            }
+        }
+
+        void ToggleSearchBar()
+        {
+            var bar = Find<Border>("SearchBar");
+            if (bar.Visibility == Visibility.Visible)
+            {
+                Find<TextBox>("SearchInput").Text = "";
+                bar.Visibility = Visibility.Collapsed;
+                Paint(false);
+            }
+            else
+            {
+                bar.Visibility = Visibility.Visible;
+                Find<TextBox>("SearchInput").Focus();
+            }
+        }
+
+        void ApplySurfaceVisuals()
+        {
+            Find<Border>("MainSurface").Background = Palette.CreateHubSurfaceBrush(displayPref.MainTransparency);
+            updatingPopups = true;
+            try
+            {
+                Find<Slider>("MainTransparencySlider").Value = displayPref.MainTransparency;
+                Find<TextBlock>("MainTransparencyValue").Text = Math.Round(displayPref.MainTransparency).ToString(CultureInfo.InvariantCulture) + "%";
+                Find<CheckBox>("EmbedMenuCheck").IsChecked = displayPref.EmbedOnDesktop;
+                Find<CheckBox>("TopmostMenuCheck").IsChecked = !displayPref.EmbedOnDesktop && displayPref.MainTopmost;
+                Find<CheckBox>("LockMenuCheck").IsChecked = displayPref.LockMainWindow;
+            }
+            finally { updatingPopups = false; }
+            PaintCategoryTabs(agenda.Items.ToList());
+        }
+
+        List<string> AllCategories()
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var cat in agenda.Categories) set.Add(cat);
+            if (displayPref.PinnedCategories != null)
+            {
+                foreach (var cat in displayPref.PinnedCategories)
+                {
+                    if (!String.IsNullOrWhiteSpace(cat)) set.Add(cat.Trim());
+                }
+            }
+            return set.OrderBy(c => c == Entry.DefaultCategory ? "" : c, StringComparer.Ordinal).ToList();
+        }
+
+        void PaintCategoryTabs(List<Entry> all)
+        {
+            var host = Find<StackPanel>("CategoryTabs");
+            host.Children.Clear();
+            var now = DateTime.Now;
+
+            // 「全部」置顶耳标
+            host.Children.Add(BuildCategoryTab("", "全部", all.Any(e => !e.Completed && e.Reminder && !e.Unscheduled && e.At.Date <= now.Date)));
+
+            foreach (var cat in AllCategories())
+            {
+                bool hasAlert = all.Any(e => !e.Completed && e.Reminder && !e.Unscheduled
+                    && e.At.Date <= now.Date && String.Equals(e.EffectiveCategory, cat, StringComparison.Ordinal));
+                host.Children.Add(BuildCategoryTab(cat, cat, hasAlert));
+            }
+
+            // 底部「＋」新建分类耳标（与分类书签保持同一贴边直角样式）
+            var addTab = new Border
+            {
+                Width = 44,
+                Height = 28,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 4, -1, 0),
+                CornerRadius = new CornerRadius(6, 0, 0, 6),
+                Background = Palette.CreateHubTabBrush(false, displayPref.MainTransparency),
+                BorderBrush = Palette.HubTabBorder,
+                BorderThickness = new Thickness(1, 1, 0, 1),
+                Cursor = Cursors.Hand,
+                ToolTip = "新建分类书签",
+                Child = new TextBlock { Text = "＋", FontSize = 14, FontWeight = FontWeights.Bold, Foreground = Palette.HubText, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            };
+            AutomationProperties.SetName(addTab, "新建分类");
+            addTab.MouseLeftButtonDown += delegate
+            {
+                var popup = Find<Popup>("AddCategoryPopup");
+                popup.PlacementTarget = addTab;
+                popup.IsOpen = true;
+                Find<TextBox>("NewCategoryInput").Focus();
+            };
+            host.Children.Add(addTab);
+        }
+
+        FrameworkElement BuildCategoryTab(string categoryKey, string displayName, bool hasAlert)
+        {
+            bool active = String.Equals(selectedCategory, categoryKey, StringComparison.Ordinal);
+            string compact = displayName.Length <= 2 ? displayName : displayName.Substring(0, 2);
+
+            var grid = new Grid();
+            var label = new TextBlock
+            {
+                Text = active ? displayName : compact,
+                FontSize = 12,
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = active ? Brushes.White : Palette.Of("#C4D8EE"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(6, 0, 6, 0)
+            };
+            grid.Children.Add(label);
+
+            if (hasAlert)
+            {
+                grid.Children.Add(new Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    Fill = Palette.HubAlertRed,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(4, 3, 0, 0)
+                });
+            }
+
+            var border = new Border
+            {
+                Width = active ? 86 : 52,
+                Height = 32,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, -1, 4),
+                CornerRadius = new CornerRadius(6, 0, 0, 6),
+                Background = Palette.CreateHubTabBrush(active, displayPref.MainTransparency),
+                BorderBrush = active ? Palette.HubTabActiveBorder : Palette.HubTabBorder,
+                BorderThickness = active ? new Thickness(1.3, 1.3, 0, 1.3) : new Thickness(1, 1, 0, 1),
+                Cursor = Cursors.Hand,
+                ToolTip = displayName,
+                Child = grid
+            };
+            border.MouseLeftButtonDown += delegate
+            {
+                selectedCategory = categoryKey;
+                viewMode = "list";
+                Paint(false);
+            };
+            AutomationProperties.SetName(border, "分类 " + displayName);
+            return border;
+        }
+
+        bool MatchesCategory(string category)
+        {
+            if (String.IsNullOrEmpty(selectedCategory)) return true;
+            string effective = String.IsNullOrWhiteSpace(category) ? Entry.DefaultCategory : category.Trim();
+            return String.Equals(effective, selectedCategory, StringComparison.Ordinal);
+        }
+
+        bool MatchesQuery(Entry e)
+        {
+            string q = searchQuery.Trim();
+            if (q.Length == 0) return true;
+            if (e.Title != null && e.Title.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (e.EffectiveCategory.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (e.IsTeamAssigned && e.Assignment.Members.Any(m => m.MemberId.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)) return true;
+            return false;
+        }
+
+        public void SelectCategory(string category)
+        {
+            selectedCategory = category ?? "";
+            viewMode = "list";
+            Paint(false);
+        }
+
+        public void Paint(bool syncWidgets = true)
+        {
+            var all = agenda.Items.ToList();
+            var today = DateTime.Today;
+            var now = DateTime.Now;
+
+            // 顶栏提醒角标（未完成且到期或今日待提醒）
+            int pendingReminders = all.Count(e => !e.Completed && !e.Unscheduled && e.Reminder && e.At.Date <= today);
+            Find<TextBlock>("ReminderCountText").Text = pendingReminders.ToString(CultureInfo.InvariantCulture);
+            Find<Ellipse>("ReminderBadgeDot").Visibility = pendingReminders > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // 头栏：日期 + 农历 + 今日进度
+            Find<TextBlock>("HeaderDate").Text = today.ToString("M月d日 dddd", Zh);
+            string lunar = RecurrenceCalculator.FormatLunarDate(today);
+            string holiday = HolidayCalendar.HolidayName(today);
+            int todayTotal = all.Count(e => !e.Unscheduled && e.At.Date == today);
+            int todayDone = all.Count(e => !e.Unscheduled && e.At.Date == today && e.Completed);
+            var subParts = new List<string>();
+            if (!String.IsNullOrEmpty(lunar)) subParts.Add(lunar);
+            if (!String.IsNullOrEmpty(holiday)) subParts.Add(holiday);
+            subParts.Add(String.Format("今日 {0}/{1}", todayDone, todayTotal));
+            Find<TextBlock>("HeaderSub").Text = String.Join(" · ", subParts);
+
+            // 左侧外挂分类耳标
+            PaintCategoryTabs(all);
+
+            // 过滤与排序
+            bool isReminderMode = viewMode == "reminders";
+            bool isDayMode = viewMode == "day";
+            bool searching = !String.IsNullOrWhiteSpace(searchQuery);
+
+            var filtered = all.Where(e =>
+                (searching || isReminderMode || isDayMode || MatchesCategory(e.EffectiveCategory))
+                && MatchesQuery(e)
+                && (!isReminderMode || (!e.Unscheduled && e.Reminder && !e.Completed))
+                && (!isDayMode || (!e.Unscheduled && e.At.Date == filterDay))
+                && (displayPref.CompletedEffect != CompletedDisplayMode.Hide || !e.Completed));
+
+            bool sinkDone = displayPref.CompletedEffect == CompletedDisplayMode.SinkBottom;
+            var shown = displayPref.SortEntries(filtered, sinkDone).ToList();
+
+            // 分类头标题与模式提示胶囊
+            Find<TextBlock>("CategoryTitle").Text = isReminderMode ? "提醒日程"
+                : isDayMode ? filterDay.ToString("M月d日 安排")
+                : String.IsNullOrEmpty(selectedCategory) ? "全部待办" : selectedCategory;
+            Find<TextBlock>("Count").Text = shown.Count.ToString(CultureInfo.InvariantCulture);
+
+            var modePill = Find<Border>("ModePill");
+            if (isReminderMode)
+            {
+                Find<TextBlock>("ModePillText").Text = "仅看提醒";
+                modePill.Visibility = Visibility.Visible;
+            }
+            else if (isDayMode)
+            {
+                Find<TextBlock>("ModePillText").Text = "按日筛选";
+                modePill.Visibility = Visibility.Visible;
+            }
+            else if (displayPref.SortMode != EntrySortMode.ByTime)
+            {
+                Find<TextBlock>("ModePillText").Text = DisplayPreference.DescribeSortMode(displayPref.SortMode);
+                modePill.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                modePill.Visibility = Visibility.Collapsed;
+            }
+
+            // 底栏图标激活态
+            Find<System.Windows.Shapes.Path>("RemindersIcon").Stroke = isReminderMode ? Palette.HubIconActive : Palette.HubIcon;
+            Find<System.Windows.Shapes.Path>("SearchIcon").Stroke = Find<Border>("SearchBar").Visibility == Visibility.Visible ? Palette.HubIconActive : Palette.HubIcon;
+
+            // 渲染单行高密度列表
+            var rows = Find<StackPanel>("Rows");
+            rows.Children.Clear();
+            bool showCatBadge = String.IsNullOrEmpty(selectedCategory) || isReminderMode || isDayMode || searching;
+            foreach (var e in shown)
+                rows.Children.Add(rowBuilder.BuildHubEntryRow(e, displayPref.CompletedEffect, showCatBadge));
+
+            Find<StackPanel>("Empty").Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Find<TextBlock>("EmptyText").Text = searching ? "没有匹配的日程"
+                : isReminderMode ? "当前没有待处理的提醒日程"
+                : isDayMode ? filterDay.ToString("M月d日 暂无排期")
+                : "当前分类还没有待办";
+
+            if (syncWidgets) RefreshWidgets();
         }
 
         void ToggleEntryCompleted(Entry e, bool completed)
@@ -194,185 +669,10 @@ namespace Shixu
             Paint();
         }
 
-        void MoveWeek(int days)
-        {
-            if ((day - DateTime.MinValue).TotalDays < 14 && days < 0) return;
-            if ((DateTime.MaxValue - day).TotalDays < 14 && days > 0) return;
-            Pick("day", day.AddDays(days));
-        }
-
-        void Pick(string nextView, DateTime nextDay)
-        {
-            view = nextView;
-            day = nextDay.Date;
-            Paint();
-        }
-
-        void SyncCategoryFilter()
-        {
-            var filter = Find<ComboBox>("CategoryFilter");
-            var categories = agenda.Categories.ToList();
-            updatingFilter = true;
-            try
-            {
-                filter.Items.Clear();
-                filter.Items.Add("全部分类");
-                foreach (var cat in categories) filter.Items.Add(cat);
-                int idx = String.IsNullOrEmpty(selectedCategory) ? 0 : categories.IndexOf(selectedCategory) + 1;
-                if (idx < 0) { selectedCategory = ""; idx = 0; }
-                filter.SelectedIndex = idx;
-            }
-            finally { updatingFilter = false; }
-        }
-
-        bool MatchesCategory(string category)
-        {
-            if (String.IsNullOrEmpty(selectedCategory)) return true;
-            string effective = String.IsNullOrWhiteSpace(category) ? Entry.DefaultCategory : category.Trim();
-            return String.Equals(effective, selectedCategory, StringComparison.Ordinal);
-        }
-
-        bool MatchesQuery(string title, string category, TeamAssignment assignment)
-        {
-            string q = searchQuery.Trim();
-            if (q.Length == 0) return true;
-            if (title != null && title.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (category != null && category.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (assignment != null && assignment.IsActive && assignment.Members.Any(m => m.MemberId.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0))
-                return true;
-            return false;
-        }
-
-        void Paint(bool syncDesk = true)
-        {
-            SyncCategoryFilter();
-            bool daily = view == "day";
-            bool timelineMode = view == "timeline";
-            Find<TextBlock>("Heading").Text = daily ? day.ToString("M月d日 dddd", Zh)
-                : view == "pending" ? "全部待办"
-                : timelineMode ? "事件时间轴" : "已完成";
-            Find<TextBlock>("MonthLabel").Text = daily ? day.ToString("yyyy 年 MM 月", Zh)
-                : timelineMode ? "本地操作审计 · 不影响周期撤回" : "我的日程簿";
-            Find<StackPanel>("WeekPanel").Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
-            Find<Border>("QuickBar").Visibility = (view == "done" || timelineMode) ? Visibility.Collapsed : Visibility.Visible;
-            Find<Border>("TimelineFilterBar").Visibility = timelineMode ? Visibility.Visible : Visibility.Collapsed;
-            var sortFilter = Find<ComboBox>("SortModeFilter");
-            sortFilter.Visibility = timelineMode ? Visibility.Collapsed : Visibility.Visible;
-            updatingFilter = true;
-            try { sortFilter.SelectedIndex = (int)displayPref.SortMode; }
-            finally { updatingFilter = false; }
-            StyleNavButton("DayView", daily);
-            StyleNavButton("PendingView", view == "pending");
-            StyleNavButton("DoneView", view == "done");
-            StyleNavButton("TimelineView", timelineMode);
-
-            if (timelineMode)
-            {
-                PaintTimeline();
-                if (syncDesk) RefreshWidgets();
-                return;
-            }
-
-            var all = agenda.Items.ToList();
-            var allCompletions = agenda.Completions.ToList();
-            if (daily) PaintWeek(all, allCompletions);
-
-            var filteredEntries = all.Where(e => MatchesCategory(e.EffectiveCategory) && MatchesQuery(e.Title, e.EffectiveCategory, e.Assignment)).ToList();
-            bool hideDoneInDay = daily && displayPref.CompletedEffect == CompletedDisplayMode.Hide;
-            bool sinkDoneInDay = daily && displayPref.CompletedEffect == CompletedDisplayMode.SinkBottom;
-            var matchedEntries = filteredEntries
-                .Where(e => daily ? (!e.Unscheduled && e.At.Date == day && (!hideDoneInDay || !e.Completed)) : e.Completed == (view == "done"));
-            var shownEntries = displayPref.SortEntries(matchedEntries, sinkDoneInDay).ToList();
-            var shownHistory = (view == "pending" || hideDoneInDay)
-                ? new List<CompletionRecord>()
-                : allCompletions
-                    .Where(c => MatchesCategory(c.Category) && MatchesQuery(c.Title, c.Category, null)
-                        && (!daily || c.ScheduledAt.Date == day))
-                    .OrderByDescending(c => c.CompletedAt).ThenByDescending(c => c.ScheduledAt).ToList();
-
-            int totalCount = shownEntries.Count + shownHistory.Count;
-            int doneCount = shownEntries.Count(e => e.Completed) + shownHistory.Count;
-
-            Find<TextBlock>("ListTitle").Text = daily ? "当日安排" : view == "pending" ? "待办日程" : "完成记录";
-            Find<TextBlock>("Count").Text = daily
-                ? String.Format("{0} 项  ·  已完成 {1} 项", totalCount, doneCount)
-                : totalCount + " 项";
-
-            var rows = Find<StackPanel>("Rows");
-            rows.Children.Clear();
-            foreach (var e in shownEntries) rows.Children.Add(rowBuilder.BuildEntryRow(e, daily));
-            foreach (var h in shownHistory) rows.Children.Add(rowBuilder.BuildHistoryRow(h, daily));
-
-            Find<StackPanel>("Empty").Visibility = totalCount == 0 ? Visibility.Visible : Visibility.Collapsed;
-            bool filtering = !String.IsNullOrEmpty(selectedCategory) || !String.IsNullOrWhiteSpace(searchQuery);
-            Find<TextBlock>("EmptyText").Text = filtering
-                ? "当前筛选条件下没有日程"
-                : daily ? "这一天还没有安排" : view == "done" ? "还没有完成记录" : "没有待办日程";
-            Find<Button>("EmptyAdd").Visibility = view == "done" ? Visibility.Collapsed : Visibility.Visible;
-            if (syncDesk) RefreshWidgets();
-        }
-
-        void PaintWeek(List<Entry> all, List<CompletionRecord> allCompletions)
-        {
-            var start = displayPref.WeekStartOf(day);
-            var week = Find<UniformGrid>("Week");
-            week.Children.Clear();
-            DateTime end = start > DateTime.MaxValue.AddDays(-6) ? DateTime.MaxValue.Date : start.AddDays(6);
-            Find<TextBlock>("RangeLabel").Text = start.ToString("M.d") + "  —  " + end.ToString("M.d");
-
-            for (var i = 0; i < 7 && i <= (end - start).Days; i++)
-            {
-                var date = start.AddDays(i);
-                bool active = date == day;
-                bool hasItems = all.Any(e => !e.Unscheduled && e.At.Date == date && MatchesCategory(e.EffectiveCategory))
-                    || allCompletions.Any(c => c.ScheduledAt.Date == date && MatchesCategory(c.Category));
-                var stack = new StackPanel();
-                var weekday = Text(date == DateTime.Today ? "今天" : date.ToString("ddd", Zh), 12, active ? Palette.WeekdayActive : Palette.Weekday);
-                var num = Text(date.Day.ToString("00"), 22, active ? Brushes.White : Palette.DayNumber);
-                weekday.HorizontalAlignment = num.HorizontalAlignment = HorizontalAlignment.Center;
-                stack.Children.Add(weekday);
-                stack.Children.Add(num);
-                stack.Children.Add(new Border
-                {
-                    Height = 3, Width = 12, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 3, 0, 0),
-                    Background = hasItems ? (active ? Palette.DayDotActive : Palette.DayDot) : Palette.Clear
-                });
-                var choose = new Button
-                {
-                    Content = stack,
-                    Background = active ? Palette.Accent : Palette.DayCell,
-                    Padding = new Thickness(3, 7, 3, 5),
-                    Margin = new Thickness(0, 0, 4, 0)
-                };
-                AutomationProperties.SetName(choose, date.ToString("D", Zh));
-                choose.Click += delegate { Pick("day", date); };
-                week.Children.Add(choose);
-            }
-        }
-
         void Warn(string message)
         {
             Find<TextBlock>("NoticeText").Text = message;
             Find<Border>("Notice").Visibility = Visibility.Visible;
-        }
-
-        void OpenReminderSettings()
-        {
-            var dialog = new ReminderSettingsDialog(policyStore, Page.Resources);
-            if (!dialog.ShowDialog(this)) return;
-            policy = dialog.SavedPolicy;
-            string dnd = policy.HolidayDoNotDisturb ? "节假日免打扰已开启" : "节假日免打扰关闭";
-            Warn("已更新提醒策略：" + dnd + " · 重要追提醒 "
-                + (policy.ImportantRepeatMinutes > 0 ? policy.ImportantRepeatMinutes + " 分钟" : "关闭"));
-        }
-
-        void OpenDisplaySettings()
-        {
-            var dialog = new DisplaySettingsDialog(displayStore, Page.Resources);
-            if (!dialog.ShowDialog(this)) return;
-            ApplyDisplayPreference(dialog.SavedPreference);
-            Warn("已更新显示偏好：" + DisplayPreference.DescribeCompletedEffect(displayPref.CompletedEffect)
-                + " · " + (displayPref.WeekStartsOnSunday ? "周日" : "周一") + "起算");
         }
 
         public void ApplyDisplayPreference(DisplayPreference next)
@@ -382,20 +682,13 @@ namespace Shixu
             Topmost = !displayPref.EmbedOnDesktop && displayPref.MainTopmost;
             desktopEmbed.Apply(displayPref.EmbedOnDesktop, displayPref.LockMainWindow);
             if (tray != null) tray.SyncEmbedChecked(displayPref.EmbedOnDesktop);
-            SyncEmbedButton();
             ApplyGlobalHotkeys();
+            ApplySurfaceVisuals();
             Paint(false);
             if (desk != null) desk.ApplyPreference(displayPref);
             if (monthWidget != null) monthWidget.Refresh();
             if (weekWidget != null) weekWidget.Refresh();
-        }
-
-        void StyleNavButton(string buttonName, bool active)
-        {
-            var btn = Find<Button>(buttonName);
-            btn.Background = active ? Palette.NavActive : Palette.Clear;
-            btn.Foreground = active ? Palette.NavActiveText : Palette.NavText;
-            btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            if (timelineWindow != null) timelineWindow.Refresh();
         }
 
         void RefreshWidgets()
@@ -403,24 +696,27 @@ namespace Shixu
             if (desk != null) desk.Refresh();
             if (monthWidget != null) monthWidget.Refresh();
             if (weekWidget != null) weekWidget.Refresh();
+            if (timelineWindow != null) timelineWindow.Refresh();
         }
 
-        void OpenDeskWidget()
+        void OpenDeskWidget(string categoryScope = "")
         {
-            if (desk == null)
+            if (desk != null)
             {
-                desk = new DeskList(agenda, delegate { Paint(false); }, displayStore);
-                desk.Closed += delegate { desk = null; };
-                desk.Show();
+                desk.SetCategoryScope(categoryScope);
+                desk.Activate();
+                return;
             }
-            else desk.Activate();
+            desk = new DeskList(agenda, delegate { Paint(false); }, displayStore, categoryScope);
+            desk.Closed += delegate { desk = null; };
+            desk.Show();
         }
 
         void OpenMonthWidget()
         {
             if (monthWidget == null)
             {
-                monthWidget = new MonthCalendarWidget(agenda, displayStore, SelectDayFromWidget, day);
+                monthWidget = new MonthCalendarWidget(agenda, displayStore, SelectDayFromWidget, filterDay);
                 monthWidget.Closed += delegate { monthWidget = null; };
                 monthWidget.Show();
             }
@@ -431,18 +727,37 @@ namespace Shixu
         {
             if (weekWidget == null)
             {
-                weekWidget = new WeekBarWidget(agenda, displayStore, SelectDayFromWidget, day);
+                weekWidget = new WeekBarWidget(agenda, displayStore, SelectDayFromWidget, filterDay);
                 weekWidget.Closed += delegate { weekWidget = null; };
                 weekWidget.Show();
             }
             else weekWidget.Activate();
         }
 
+        void OpenTimelineWindow(int initialTab = 0)
+        {
+            if (timelineWindow == null)
+            {
+                timelineWindow = new TimelineWindow(agenda, displayStore, delegate { Paint(false); }, initialTab);
+                timelineWindow.Closed += delegate { timelineWindow = null; };
+                timelineWindow.Show();
+            }
+            else
+            {
+                timelineWindow.SelectTab(initialTab);
+                timelineWindow.Refresh();
+                timelineWindow.Activate();
+            }
+        }
+
         void SelectDayFromWidget(DateTime selected)
         {
             if (!IsVisible) Show();
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-            Pick("day", selected);
+            if (isCollapsed) ToggleCollapse();
+            filterDay = selected.Date;
+            viewMode = "day";
+            Paint(false);
             if (!displayPref.EmbedOnDesktop) Activate();
         }
 
@@ -455,28 +770,25 @@ namespace Shixu
             displayStore.Save(next);
             ApplyDisplayPreference(next);
             Warn(next.EmbedOnDesktop
-                ? "已开启「主面板嵌入桌面」（常驻桌面底层，免疫 Win+D 最小化；可在左下角或托盘右键随时取消）"
-                : "已退出桌面嵌入模式，恢复为普通窗口");
+                ? "已嵌入桌面底层（免疫 Win+D；可在 ≡ 菜单或托盘随时退出）"
+                : "已退出桌面嵌入模式，恢复普通窗口");
             return next.EmbedOnDesktop;
         }
 
-        void SyncEmbedButton()
+        void OpenReminderSettings()
         {
-            var btn = Find<Button>("EmbedToggleButton");
-            if (displayPref.EmbedOnDesktop)
-            {
-                btn.Content = "📌  嵌入桌面模式：开";
-                btn.Background = Palette.NavActive;
-                btn.Foreground = Palette.NavActiveText;
-                btn.FontWeight = FontWeights.SemiBold;
-            }
-            else
-            {
-                btn.Content = "📌  嵌入桌面模式：关";
-                btn.Background = Palette.Of("#E8ECF1");
-                btn.Foreground = Palette.Of("#48484A");
-                btn.FontWeight = FontWeights.Normal;
-            }
+            var dialog = new ReminderSettingsDialog(policyStore, null);
+            if (!dialog.ShowDialog(this)) return;
+            policy = dialog.SavedPolicy;
+            Warn("已更新提醒策略 · 重要追提醒 " + (policy.ImportantRepeatMinutes > 0 ? policy.ImportantRepeatMinutes + " 分钟" : "关闭"));
+        }
+
+        void OpenDisplaySettings()
+        {
+            var dialog = new DisplaySettingsDialog(displayStore, null);
+            if (!dialog.ShowDialog(this)) return;
+            ApplyDisplayPreference(dialog.SavedPreference);
+            Warn("已更新显示偏好");
         }
 
         void EnsureTrayHost()
@@ -487,7 +799,7 @@ namespace Shixu
             tray = new TrayHost(
                 ToggleMainWindow,
                 FocusQuickCapture,
-                OpenDeskWidget,
+                delegate { OpenDeskWidget(selectedCategory); },
                 OpenMonthWidget,
                 OpenWeekWidget,
                 ToggleEmbedDesktop,
@@ -505,7 +817,7 @@ namespace Shixu
         {
             var failed = hotkeys.Apply(displayPref.EnableGlobalHotkeys);
             if (failed.Count > 0)
-                Warn("全局热键冲突（已被其他程序占用）：" + String.Join("、", failed));
+                Warn("全局热键冲突：" + String.Join("、", failed));
         }
 
         void ToggleMainWindow()
@@ -514,6 +826,7 @@ namespace Shixu
             {
                 Show();
                 WindowState = WindowState.Normal;
+                if (isCollapsed) ToggleCollapse();
                 Activate();
             }
             else if (IsActive)
@@ -530,79 +843,9 @@ namespace Shixu
         {
             if (!IsVisible) Show();
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            if (isCollapsed) ToggleCollapse();
             Activate();
-            if (view == "done" || view == "timeline") Pick("pending", day);
-            quickCapture.FocusInput();
-        }
-
-        void WireTimelineControls()
-        {
-            var recordEdits = Find<CheckBox>("TimelineRecordEditsCheck");
-            recordEdits.IsChecked = displayPref.RecordEditsInTimeline;
-            recordEdits.Click += delegate
-            {
-                bool enabled = recordEdits.IsChecked == true;
-                agenda.RecordEditsInTimeline = enabled;
-                displayPref.RecordEditsInTimeline = enabled;
-                try { displayStore.Save(displayPref); } catch { }
-                Warn(enabled ? "已开启「记录修改操作」至时间轴" : "已关闭「记录修改操作」（仅记录新增/完成/删除/跳过/延时）");
-            };
-            Find<ComboBox>("TimelineOpFilter").SelectionChanged += delegate { if (view == "timeline") Paint(false); };
-            Find<ComboBox>("TimelineRangeFilter").SelectionChanged += delegate { if (view == "timeline") Paint(false); };
-            Find<Button>("TimelineClearButton").Click += delegate
-            {
-                try
-                {
-                    int removed = agenda.ClearTimeline();
-                    Warn(removed > 0
-                        ? "已清理 " + removed + " 条时间轴审计日志（活跃条目与周期完成记录不受影响）"
-                        : "当前没有可清理的时间轴日志");
-                    Paint(false);
-                }
-                catch (Exception ex) { Warn("清理失败：" + ex.Message); }
-            };
-        }
-
-        void PaintTimeline()
-        {
-            var opBox = Find<ComboBox>("TimelineOpFilter");
-            var rangeBox = Find<ComboBox>("TimelineRangeFilter");
-            TimelineOperation? op = opBox.SelectedIndex > 0 ? (TimelineOperation?)(opBox.SelectedIndex - 1) : null;
-            DateTime? fromDate = null;
-            DateTime? toDate = null;
-            if (rangeBox.SelectedIndex == 1) { fromDate = DateTime.Today; toDate = DateTime.Today; }
-            else if (rangeBox.SelectedIndex == 2) { fromDate = DateTime.Today.AddDays(-6); toDate = DateTime.Today; }
-            else if (rangeBox.SelectedIndex == 3) { fromDate = DateTime.Today.AddDays(-29); toDate = DateTime.Today; }
-
-            var events = agenda.QueryTimeline(op, selectedCategory, searchQuery, fromDate, toDate);
-            Find<TextBlock>("ListTitle").Text = "时间轴记录";
-            Find<TextBlock>("Count").Text = events.Count + " 条";
-
-            var rows = Find<StackPanel>("Rows");
-            rows.Children.Clear();
-            string lastMonth = null;
-            foreach (var ev in events)
-            {
-                string monthKey = ev.OccurredAt.ToString("yyyy 年 MM 月", Zh);
-                if (monthKey != lastMonth)
-                {
-                    lastMonth = monthKey;
-                    rows.Children.Add(new TextBlock
-                    {
-                        Text = monthKey,
-                        FontSize = 12,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = Palette.Accent,
-                        Margin = new Thickness(4, rows.Children.Count == 0 ? 8 : 14, 0, 4)
-                    });
-                }
-                rows.Children.Add(rowBuilder.BuildTimelineRow(ev));
-            }
-
-            Find<StackPanel>("Empty").Visibility = events.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            bool filtering = op.HasValue || fromDate.HasValue || !String.IsNullOrEmpty(selectedCategory) || !String.IsNullOrWhiteSpace(searchQuery);
-            Find<TextBlock>("EmptyText").Text = filtering ? "当前筛选条件下没有时间轴记录" : "还没有时间轴操作记录";
-            Find<Button>("EmptyAdd").Visibility = Visibility.Collapsed;
+            quickCapture.ExpandAndFocus();
         }
 
         void OnWindowShortcut(object sender, KeyEventArgs e)
@@ -611,14 +854,15 @@ namespace Shixu
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             if ((mods == ModifierKeys.Control && key == Key.F) || (mods == ModifierKeys.Alt && key == Key.C))
             {
-                Find<TextBox>("SearchInput").Focus();
+                if (Find<Border>("SearchBar").Visibility != Visibility.Visible) ToggleSearchBar();
+                else Find<TextBox>("SearchInput").Focus();
                 e.Handled = true;
             }
             else if (mods == ModifierKeys.Control && key == Key.N) { Edit(null); e.Handled = true; }
-            else if (mods == ModifierKeys.None && key == Key.F6) { Pick("done", day); e.Handled = true; }
-            else if (mods == ModifierKeys.None && key == Key.F7) { Pick("timeline", day); e.Handled = true; }
-            else if (mods == ModifierKeys.None && key == Key.F8) { Pick("day", DateTime.Today); e.Handled = true; }
-            else if (mods == ModifierKeys.Alt && key == Key.Z) { OpenDisplaySettings(); e.Handled = true; }
+            else if (mods == ModifierKeys.None && key == Key.F6) { OpenTimelineWindow(1); e.Handled = true; }
+            else if (mods == ModifierKeys.None && key == Key.F7) { OpenTimelineWindow(0); e.Handled = true; }
+            else if (mods == ModifierKeys.None && key == Key.F8) { OpenMonthWidget(); e.Handled = true; }
+            else if (mods == ModifierKeys.Alt && key == Key.Z) { OpenAppearancePopup(Find<Button>("MainMenuButton")); e.Handled = true; }
         }
 
         void SnoozeFromToast(string entryId, int minutes)
@@ -650,7 +894,6 @@ namespace Shixu
             {
                 if (lastDay != DateTime.Today)
                 {
-                    if (day == lastDay) day = DateTime.Today;
                     lastDay = DateTime.Today;
                     Paint();
                 }
@@ -681,13 +924,10 @@ namespace Shixu
 
         void Edit(Entry existing)
         {
-            var basis = view == "day" ? day : DateTime.Today;
-            var dialog = new EditorDialog(agenda, existing, basis, DateTime.Now, selectedCategory, Page.Resources);
+            var basis = viewMode == "day" ? filterDay : DateTime.Today;
+            var dialog = new EditorDialog(agenda, existing, basis, DateTime.Now, selectedCategory, null);
             if (!dialog.ShowDialog(this)) return;
-            if (dialog.Deleted || dialog.Skipped)
-                Paint();
-            else
-                Pick(dialog.SavedScheduled ? "day" : existing != null && existing.Completed ? "done" : "pending", dialog.SavedAt);
+            Paint();
         }
     }
 }
