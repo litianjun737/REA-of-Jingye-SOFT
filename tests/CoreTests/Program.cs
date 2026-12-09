@@ -401,8 +401,88 @@ class CoreTests
             && r1.Recurrence.IsLunar && r1.Recurrence.AnchorDay == 30
             && r1.IsTeamAssigned && r1.Assignment.Mode == TeamCompletionMode.All && r1.Assignment.CompletedCount() == 1
             && r2.At == new DateTime(2026, 12, 2, 9, 0, 0)
-            && rc.ScheduledAt == new DateTime(2026, 12, 1, 9, 0, 0),
-            "XML -> SQLite -> XML round-trip preserves every field losslessly");
+            && rc.ScheduledAt == new DateTime(2026, 12, 1, 9, 0, 0)
+            && reloaded.Timeline.Count() == snapshot.Timeline.Count
+            && reloaded.Timeline.Any(t => t.EntryId == id2 && t.Operation == TimelineOperation.Complete),
+            "XML -> SQLite -> XML round-trip preserves entries, completions, and timeline losslessly");
+    }
+
+    static void VerifyExtendedDomainModules(string dir)
+    {
+        // 1. NaturalTimeParser
+        var anchor = new DateTime(2026, 12, 9, 10, 0, 0); // Wednesday
+        var p1 = NaturalTimeParser.Parse("明天下午3点 评审方案", anchor);
+        Check(p1.HasTime && p1.At == new DateTime(2026, 12, 10, 15, 0, 0) && p1.Title == "评审方案",
+            "NaturalTimeParser resolves Chinese relative day + afternoon clock");
+        var p2 = NaturalTimeParser.Parse("重要：半小时后 回电话", anchor);
+        Check(p2.HasTime && p2.SuggestedImportant && p2.At == anchor.AddMinutes(30) && p2.Title == "回电话",
+            "NaturalTimeParser resolves important prefix and relative minutes");
+        var p3 = NaturalTimeParser.Parse("整理资料清单", anchor);
+        Check(!p3.HasTime && p3.Title == "整理资料清单", "NaturalTimeParser preserves timeless todo");
+
+        // 2. Snooze + ReminderPolicy + HolidayCalendar
+        var store = new InMemoryAgendaStore();
+        var agenda = new Agenda(store);
+        var policy = ReminderPolicy.CreateDefault();
+        policy.ImportantRepeatMinutes = 10;
+        policy.HolidayDoNotDisturb = true;
+
+        var holiday = new DateTime(2026, 10, 1, 9, 0, 0);
+        Check(HolidayCalendar.IsHoliday(holiday) && !HolidayCalendar.IsHoliday(anchor),
+            "HolidayCalendar distinguishes statutory holiday from workday");
+
+        var hId = agenda.Save(null, "国庆测试", holiday, true, false, null, "个人", true, "coral");
+        var deliveredHoliday = new List<Entry>();
+        agenda.DeliverDue(holiday, policy, due => deliveredHoliday.AddRange(due), false);
+        Check(deliveredHoliday.Count == 0, "HolidayDoNotDisturb suppresses delivery on statutory holiday");
+
+        var wId = agenda.Save(null, "重要巡检", anchor, true, false, null, "研发", true, "teal");
+        var wave1 = new List<Entry>();
+        agenda.DeliverDue(anchor, policy, due => wave1.AddRange(due), false);
+        var wave2 = new List<Entry>();
+        agenda.DeliverDue(anchor.AddMinutes(10), policy, due => wave2.AddRange(due), false);
+        Check(wave1.Any(e => e.Id == wId) && wave2.Any(e => e.Id == wId),
+            "ReminderPolicy re-delivers important item after configured repeat interval");
+
+        DateTime snoozedTo = agenda.Snooze(wId, TimeSpan.FromMinutes(15), anchor.AddMinutes(10));
+        Check(snoozedTo == anchor.AddMinutes(25) && agenda.Items.Single(e => e.Id == wId).At == snoozedTo,
+            "Snooze updates target time and rearms delivery");
+
+        // 3. Timeline audit + clear protection
+        agenda.Complete(wId, true, anchor.AddMinutes(26));
+        Check(agenda.QueryTimeline(TimelineOperation.Snooze).Count == 1
+            && agenda.QueryTimeline(TimelineOperation.Complete).Count == 1,
+            "Timeline tracks Snooze and Complete operations");
+
+        // 4. DisplayPreference normalization & legacy maximized size auto-heal
+        var rawPref = new DisplayPreference
+        {
+            DeskTransparency = 99,
+            DeskWidth = 2048,
+            DeskHeight = 1056,
+            DeskHasPosition = true,
+            EmbedOnDesktop = true,
+            MainTopmost = true
+        }.Normalize();
+        Check(rawPref.DeskTransparency == 65
+            && rawPref.DeskWidth == DisplayPreference.DefaultDeskWidth
+            && rawPref.DeskHeight == DisplayPreference.DefaultDeskHeight
+            && !rawPref.DeskHasPosition
+            && rawPref.EmbedOnDesktop && !rawPref.MainTopmost,
+            "DisplayPreference normalizes transparency, exclusivity, and auto-heals maximized dimensions");
+
+        // 5. Policy & Display XML stores round-trip
+        var polStore = new XmlPolicyStore(Path.Combine(dir, "policy.xml"));
+        polStore.Save(policy);
+        var loadedPol = polStore.Load();
+        Check(loadedPol.ImportantRepeatMinutes == 10 && loadedPol.HolidayDoNotDisturb,
+            "XmlPolicyStore persists and reloads reminder policy");
+
+        var dispStore = new XmlDisplayPreferenceStore(Path.Combine(dir, "display.xml"));
+        dispStore.Save(rawPref);
+        var loadedDisp = dispStore.Load();
+        Check(loadedDisp.EmbedOnDesktop && Math.Abs(loadedDisp.DeskTransparency - 65) < 0.001,
+            "XmlDisplayPreferenceStore persists and reloads display preferences");
     }
 
     static void VerifyLunarAndValidation()
@@ -511,6 +591,7 @@ class CoreTests
             VerifyRecurringLifecycleCategorySearchDelete(tempDir);
             VerifyTeamAssignments(tempDir);
             VerifyTransferAndXmlSqliteRoundTrip(tempDir);
+            VerifyExtendedDomainModules(tempDir);
             Console.WriteLine("ALL " + passed + " CORE CHECKS PASSED");
             return 0;
         }

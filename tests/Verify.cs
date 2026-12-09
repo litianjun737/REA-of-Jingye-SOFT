@@ -613,8 +613,18 @@ class Verify
 
         Check(pPage.FindName("MonthWidget") != null
             && pPage.FindName("WeekWidget") != null
-            && pPage.FindName("EmbedToggleButton") != null,
-            "Main.xaml exposes MonthWidget, WeekWidget, and EmbedToggleButton");
+            && pPage.FindName("EmbedToggleButton") != null
+            && pPage.FindName("Import") != null,
+            "Main.xaml exposes MonthWidget, WeekWidget, EmbedToggleButton, and Import");
+
+        // BackupController 导出与幂等导入合并验证
+        var backupXml = Path.Combine(root, "backup-merge.xml");
+        BackupController.ExportToFile(wAgenda, backupXml);
+        var mergeTarget = new Agenda(new InMemoryAgendaStore());
+        int mergedFirst = BackupController.ImportFromXmlFile(mergeTarget, backupXml);
+        int mergedSecond = BackupController.ImportFromXmlFile(mergeTarget, backupXml);
+        Check(mergedFirst > 0 && mergedSecond == 0 && mergeTarget.Items.Count() == wAgenda.Items.Count(),
+            "BackupController exports XML and imports idempotently without duplicating entries");
 
         bool embeddedOn = p.ToggleEmbedDesktop();
         var afterEmbed = new XmlDisplayPreferenceStore(prefPath).Load();

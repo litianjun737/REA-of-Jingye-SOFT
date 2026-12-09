@@ -24,10 +24,10 @@
     </Style>
   </Grid.Resources>
   <Grid.ColumnDefinitions><ColumnDefinition Width="218"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-  <Border Background="#F2F4F7" BorderBrush="#E2E6EC" BorderThickness="0,0,1,0" Padding="14,24,14,18">
+  <Border Background="#F2F4F7" BorderBrush="#E2E6EC" BorderThickness="0,0,1,0" Padding="14,18,14,14">
     <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <StackPanel Orientation="Horizontal" Margin="10,0,0,20">
+      <StackPanel Orientation="Horizontal" Margin="10,0,0,14">
         <Border Width="28" Height="28" CornerRadius="8" Background="#007AFF" VerticalAlignment="Center">
           <Grid Margin="5.5"><Path Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M2,4 L15,4 M2,8.5 L12,8.5 M2,13 L7.5,13"/></Grid>
         </Border>
@@ -35,27 +35,28 @@
       </StackPanel>
       <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-          <TextBlock Text="视图" Margin="12,0,0,6" Foreground="#8E8E93" FontSize="11.5" FontWeight="SemiBold"/>
-          <Button Name="DayView" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="每日安排" Margin="0,2" Padding="12,7.5"/>
-          <Button Name="PendingView" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="全部待办" Margin="0,2" Padding="12,7.5"/>
-          <Button Name="DoneView" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="已完成" Margin="0,2" Padding="12,7.5"/>
-          <Button Name="TimelineView" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="事件时间轴" Margin="0,2" Padding="12,7.5"/>
+          <TextBlock Text="视图" Margin="12,0,0,4" Foreground="#8E8E93" FontSize="11.5" FontWeight="SemiBold"/>
+          <Button Name="DayView" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="每日安排" Margin="0,1" Padding="12,5.5"/>
+          <Button Name="PendingView" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="全部待办" Margin="0,1" Padding="12,5.5"/>
+          <Button Name="DoneView" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="已完成" Margin="0,1" Padding="12,5.5"/>
+          <Button Name="TimelineView" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="事件时间轴" Margin="0,1" Padding="12,5.5"/>
 
-          <TextBlock Text="桌面挂件" Margin="12,16,0,6" Foreground="#8E8E93" FontSize="11.5" FontWeight="SemiBold"/>
-          <Button Name="Float" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="桌面清单" Margin="0,2" Padding="12,7.5"/>
-          <Button Name="MonthWidget" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="透明月历" Margin="0,2" Padding="12,7.5"/>
-          <Button Name="WeekWidget" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="桌面周挂件" Margin="0,2" Padding="12,7.5"/>
+          <TextBlock Text="桌面挂件" Margin="12,10,0,4" Foreground="#8E8E93" FontSize="11.5" FontWeight="SemiBold"/>
+          <Button Name="Float" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="桌面清单" Margin="0,1" Padding="12,5.5"/>
+          <Button Name="MonthWidget" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="透明月历" Margin="0,1" Padding="12,5.5"/>
+          <Button Name="WeekWidget" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="桌面周挂件" Margin="0,1" Padding="12,5.5"/>
 
-          <TextBlock Text="工具与设置" Margin="12,16,0,6" Foreground="#8E8E93" FontSize="11.5" FontWeight="SemiBold"/>
-          <Button Name="Capture" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="从文本提取待办" Margin="0,2" Padding="12,7.5"/>
-          <Button Name="Export" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="导出备份" Margin="0,2" Padding="12,7.5"/>
-          <Button Name="ReminderSettings" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="提醒设置" Margin="0,2" Padding="12,7.5"/>
-          <Button Name="DisplaySettings" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="显示偏好" Margin="0,2" Padding="12,7.5"/>
+          <TextBlock Text="工具与设置" Margin="12,10,0,4" Foreground="#8E8E93" FontSize="11.5" FontWeight="SemiBold"/>
+          <Button Name="Capture" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="从文本提取待办" Margin="0,1" Padding="12,5.5"/>
+          <Button Name="Export" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="导出备份" Margin="0,1" Padding="12,5.5"/>
+          <Button Name="Import" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="导入合并" Margin="0,1" Padding="12,5.5" ToolTip="从 XML 备份幂等合并导入新条目，不重复覆盖已有数据"/>
+          <Button Name="ReminderSettings" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="提醒设置" Margin="0,1" Padding="12,5.5"/>
+          <Button Name="DisplaySettings" HorizontalContentAlignment="Left" Foreground="#3A3A3C" Content="显示偏好" Margin="0,1" Padding="12,5.5"/>
         </StackPanel>
       </ScrollViewer>
-      <StackPanel Grid.Row="2" Margin="4,14,4,0">
-        <Border Height="1" Background="#E2E6EC" Margin="4,0,4,12"/>
-        <Button Name="EmbedToggleButton" HorizontalContentAlignment="Left" Content="📌  嵌入桌面模式：关" FontSize="12.5" Foreground="#48484A" Background="#E8ECF1" Padding="12,7.5" ToolTip="一键将主面板贴在桌面底层（免疫 Win+D 最小化）" AutomationProperties.Name="切换主面板嵌入桌面"/>
+      <StackPanel Grid.Row="2" Margin="4,10,4,0">
+        <Border Height="1" Background="#E2E6EC" Margin="4,0,4,10"/>
+        <Button Name="EmbedToggleButton" HorizontalContentAlignment="Left" Content="📌  嵌入桌面模式：关" FontSize="12.5" Foreground="#48484A" Background="#E8ECF1" Padding="12,7" ToolTip="一键将主面板贴在桌面底层（免疫 Win+D 最小化）" AutomationProperties.Name="切换主面板嵌入桌面"/>
       </StackPanel>
     </Grid>
   </Border>

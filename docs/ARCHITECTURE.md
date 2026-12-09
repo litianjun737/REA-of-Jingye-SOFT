@@ -120,7 +120,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · EditorDialog · DeskList · MonthCalendarWidget · WeekBarWidget<br/>DesktopEmbed · TrayHost · GlobalHotkeys · ReminderSettingsDialog<br/>DisplaySettingsDialog · CaptureDialog · Toast · Labels · Layouts · Palette"]
+    APP["src/App.cs<br/>组合根 / 单实例互斥"] --> PRES["src/Presentation/<br/>Planner · AgendaRowBuilder · QuickCaptureController · BackupController<br/>EditorDialog · DeskList · MonthCalendarWidget · WeekBarWidget<br/>DesktopEmbed · TrayHost · GlobalHotkeys · ReminderSettingsDialog<br/>DisplaySettingsDialog · CaptureDialog · Toast · Labels · Layouts · Palette"]
     APP --> STOR["src/Storage/<br/>XmlAgendaStore · XmlPolicyStore · XmlDisplayPreferenceStore"]
     PRES --> DOM["src/Domain/<br/>Entry · Recurrence · TeamAssignment · CompletionRecord<br/>TimelineEvent · HolidayCalendar · ReminderPolicy · DisplayPreference<br/>AgendaValidator · IAgendaStore · Agenda · AgendaTransfer"]
     PRES --> CAP["src/Capture/<br/>TodoExtractor · NaturalTimeParser"]
@@ -146,8 +146,8 @@ flowchart LR
 | `src/Storage/XmlDisplayPreferenceStore.cs` | 显示偏好独立 XML 存储（不污染业务与投递策略） | 依赖 `Domain` |
 | `src/Capture/TodoExtractor.cs` | 自由文本待办候选切分（纯函数） | 无 |
 | `src/Capture/NaturalTimeParser.cs` | 本地中文自然语言时间解析与标题清洗（纯函数） | 无 |
-| `src/Presentation/` | WPF 视图层；窗口间零互相引用，共用 `Layouts`/`Palette`/`Labels` | 依赖 `Domain`、`Capture` |
+| `src/Presentation/` | WPF 视图层；`Planner` 仅做视图协调，行渲染（`AgendaRowBuilder`）、快录（`QuickCaptureController`）与备份导入导出（`BackupController`）独立拆解，窗口间零互相引用 | 依赖 `Domain`、`Capture` |
 | `src/App.cs` | 进程入口与互斥锁 | 组合根 |
-| `tests/Verify.cs` + `build.ps1` | Windows 原生 `csc.exe` 递归编译、62 项综合验证与 3 张离屏快照 | Windows .NET Framework / WPF |
-| `tests/CoreTests/` + `tests/spec-vectors.json` | 跨平台核心层测试与共享规范向量 | .NET SDK |
-| `research/verify-model.mjs` + `tools/migrate-xml-sqlite.mjs` | SQLite 概念模型验证与 XML↔SQLite 无损迁移桥接 | Node.js 22+ |
+| `tests/Verify.cs` + `build.ps1` | Windows 原生 `csc.exe` 递归编译、137 项综合验证与 9 张离屏快照 | Windows .NET Framework / WPF |
+| `tests/CoreTests/` + `tests/spec-vectors.json` | 跨平台核心层测试（92 项，含 XML↔SQLite 往返）与共享规范向量 | .NET SDK |
+| `research/verify-model.mjs` + `tools/migrate-xml-sqlite.mjs` | SQLite 概念模型验证（18 项）与含 `Timeline` 的 XML↔SQLite 无损迁移桥接 | Node.js 22+ |

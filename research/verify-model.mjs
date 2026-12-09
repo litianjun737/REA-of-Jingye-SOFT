@@ -173,4 +173,64 @@ check(vectors.recurrenceNext.some(v => v.calendar === 'Lunar')
   && vectors.recurrenceNext.some(v => v.calendar === 'Gregorian'),
   'shared spec-vectors.json covers both Gregorian and Lunar recurrence contracts');
 
+// 8. ReminderPolicy, Snooze (preserving base_at), Important follow-up, Holiday DND & Timeline audit isolation
+db.exec(`
+  CREATE TABLE reminder_policy (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    important_repeat_minutes INTEGER NOT NULL DEFAULT 15,
+    holiday_dnd INTEGER NOT NULL DEFAULT 0,
+    catchup_on_startup INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE timeline_events (
+    id TEXT PRIMARY KEY,
+    entry_id TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    occurred_at TEXT NOT NULL,
+    detail TEXT NOT NULL
+  );
+
+  INSERT INTO reminder_policy(id, important_repeat_minutes, holiday_dnd, catchup_on_startup)
+  VALUES (1, 15, 1, 1);
+`);
+
+// 8a. Repeated Snooze on recurring entry preserves original base_at anchor
+insertEntry.run('e-snooze', '周度复盘', '工作', '2026-12-09T09:00:00', 1, 0, 0, 'Weekly', 1, 'Gregorian', 'single');
+db.prepare("UPDATE entries SET base_at = COALESCE(base_at, at), at = '2026-12-09T09:15:00' WHERE id = 'e-snooze'").run();
+db.prepare("UPDATE entries SET base_at = COALESCE(base_at, at), at = '2026-12-09T09:30:00' WHERE id = 'e-snooze'").run();
+const snoozedRow = db.prepare("SELECT at, base_at FROM entries WHERE id = 'e-snooze'").get();
+check(snoozedRow.at === '2026-12-09T09:30:00' && snoozedRow.base_at === '2026-12-09T09:00:00',
+  'repeated snooze on recurring entry preserves original base_at anchor');
+
+// 8b. Snooze rearms delivery for new occurrence_at without colliding with earlier delivery attempt
+const s1 = recordDelivery.run('e-snooze', '2026-12-09T09:00:00', '2026-12-09T09:00:01');
+const s2 = recordDelivery.run('e-snooze', '2026-12-09T09:30:00', '2026-12-09T09:30:01');
+check(s1.changes === 1 && s2.changes === 1,
+  'snoozed occurrence creates a distinct delivery slot without conflicting with prior attempt');
+
+// 8c. ReminderPolicy holiday DND & important follow-up policy evaluation
+const pol = db.prepare('SELECT * FROM reminder_policy WHERE id = 1').get();
+const statutoryHolidays = new Set(['2026-01-01', '2026-10-01']);
+const suppressHoliday = pol.holiday_dnd === 1 && statutoryHolidays.has('2026-10-01');
+const allowWorkday = !(pol.holiday_dnd === 1 && statutoryHolidays.has('2026-12-09'));
+check(suppressHoliday && allowWorkday && pol.important_repeat_minutes === 15,
+  'reminder policy enforces statutory holiday DND and important follow-up interval');
+
+// 8d. Unified timeline audit log records operations and clearing it preserves completions
+const insTl = db.prepare(`
+  INSERT INTO timeline_events(id, entry_id, operation, title, category, occurred_at, detail)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+`);
+insTl.run('tl-1', 'e-snooze', 'Create', '周度复盘', '工作', '2026-12-09T08:00:00', '计划 12/09 09:00');
+insTl.run('tl-2', 'e-snooze', 'Snooze', '周度复盘', '工作', '2026-12-09T09:00:05', '延时至 12/09 09:30');
+const compBeforeClear = db.prepare('SELECT COUNT(*) AS cnt FROM completions').get().cnt;
+const tlBeforeClear = db.prepare('SELECT COUNT(*) AS cnt FROM timeline_events').get().cnt;
+db.prepare('DELETE FROM timeline_events').run();
+const compAfterClear = db.prepare('SELECT COUNT(*) AS cnt FROM completions').get().cnt;
+const tlAfterClear = db.prepare('SELECT COUNT(*) AS cnt FROM timeline_events').get().cnt;
+check(tlBeforeClear === 2 && tlAfterClear === 0 && compAfterClear === compBeforeClear && compAfterClear > 0,
+  'clearing timeline audit log never deletes immutable completion history');
+
 console.log(`ALL ${passed} SQLITE CONCEPTUAL MODEL CHECKS PASSED`);

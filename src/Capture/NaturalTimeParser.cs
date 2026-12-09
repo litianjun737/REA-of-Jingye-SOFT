@@ -75,6 +75,11 @@ namespace Shixu
                 result.SuggestedImportant = true;
                 working = working.Substring(4).Trim();
             }
+            else if (working.StartsWith("重要：") || working.StartsWith("重要:"))
+            {
+                result.SuggestedImportant = true;
+                working = working.Substring(3).Trim();
+            }
 
             // 1. 优先匹配相对时长：半小时后 / 30分钟后 / 2小时后 / 1个半小时后
             var durMatch = RelativeDurationRegex.Match(working);

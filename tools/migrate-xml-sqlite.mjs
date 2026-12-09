@@ -58,6 +58,7 @@ export function parseAgendaXml(xmlText) {
 
   const entriesBlock = isLegacy ? xmlText : (extractRawBlock(xmlText, 'Entries') || '');
   const completionsBlock = isLegacy ? '' : (extractRawBlock(xmlText, 'Completions') || '');
+  const timelineBlock = isLegacy ? '' : (extractRawBlock(xmlText, 'Timeline') || '');
 
   const entries = extractAllBlocks(entriesBlock, 'Entry').map(block => {
     const recBlock = extractRawBlock(block, 'Recurrence');
@@ -111,7 +112,17 @@ export function parseAgendaXml(xmlText) {
     completedBy: extractTag(block, 'CompletedBy') || null
   }));
 
-  return { version: 4, entries, completions };
+  const timeline = extractAllBlocks(timelineBlock, 'TimelineEvent').map(block => ({
+    id: extractTag(block, 'Id') || '',
+    entryId: extractTag(block, 'EntryId') || '',
+    operation: extractTag(block, 'Operation') || 'Create',
+    title: extractTag(block, 'Title') || '',
+    category: (extractTag(block, 'Category') || '默认').trim() || '默认',
+    occurredAt: extractTag(block, 'OccurredAt') || '0001-01-01T00:00:00',
+    detail: extractTag(block, 'Detail') || ''
+  }));
+
+  return { version: 4, entries, completions, timeline };
 }
 
 function initSchema(db) {
@@ -159,6 +170,15 @@ function initSchema(db) {
       previous_notified INTEGER NOT NULL,
       completed_by TEXT
     );
+    CREATE TABLE IF NOT EXISTS timeline_events (
+      id TEXT PRIMARY KEY,
+      entry_id TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      occurred_at TEXT NOT NULL,
+      detail TEXT NOT NULL
+    );
   `);
 }
 
@@ -182,6 +202,10 @@ export function writeBookToSqlite(book, dbPath) {
       INSERT INTO completions(id, entry_id, title, category, scheduled_at, series_slot_at,
         was_overridden, completed_at, advanced_to_at, previous_notified, completed_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insTimeline = db.prepare(`
+      INSERT INTO timeline_events(id, entry_id, operation, title, category, occurred_at, detail)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
 
     insCat.run('默认');
@@ -208,6 +232,11 @@ export function writeBookToSqlite(book, dbPath) {
         c.id, c.entryId, c.title, c.category, c.scheduledAt, c.seriesSlotAt,
         c.wasOverridden ? 1 : 0, c.completedAt, c.advancedToAt, c.previousNotified ? 1 : 0,
         c.completedBy
+      );
+    }
+    for (const t of (book.timeline || [])) {
+      insTimeline.run(
+        t.id, t.entryId, t.operation, t.title, t.category, t.occurredAt, t.detail || ''
       );
     }
     db.exec('COMMIT');
@@ -261,7 +290,17 @@ export function readBookFromSqlite(dbPath) {
       previousNotified: c.previous_notified === 1,
       completedBy: c.completed_by
     }));
-    return { version: 4, entries, completions };
+    const hasTimeline = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='timeline_events'").get();
+    const timeline = hasTimeline ? db.prepare('SELECT * FROM timeline_events').all().map(t => ({
+      id: t.id,
+      entryId: t.entry_id,
+      operation: t.operation,
+      title: t.title,
+      category: t.category,
+      occurredAt: t.occurred_at,
+      detail: t.detail || ''
+    })) : [];
+    return { version: 4, entries, completions, timeline };
   } finally {
     db.close();
   }
@@ -324,6 +363,19 @@ export function serializeAgendaXml(book) {
     lines.push('    </CompletionRecord>');
   }
   lines.push('  </Completions>');
+  lines.push('  <Timeline>');
+  for (const t of (book.timeline || [])) {
+    lines.push('    <TimelineEvent>');
+    lines.push(`      <Id>${encodeXml(t.id)}</Id>`);
+    lines.push(`      <EntryId>${encodeXml(t.entryId)}</EntryId>`);
+    lines.push(`      <Operation>${encodeXml(t.operation)}</Operation>`);
+    lines.push(`      <Title>${encodeXml(t.title)}</Title>`);
+    lines.push(`      <Category>${encodeXml(t.category)}</Category>`);
+    lines.push(`      <OccurredAt>${encodeXml(t.occurredAt)}</OccurredAt>`);
+    lines.push(`      <Detail>${encodeXml(t.detail || '')}</Detail>`);
+    lines.push('    </TimelineEvent>');
+  }
+  lines.push('  </Timeline>');
   lines.push('</AgendaBook>');
   return lines.join('\n') + '\n';
 }

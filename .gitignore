@@ -1,3 +1,5 @@
 dist/
 *.tmp
 .workbuddy/
+bin/
+obj/
