@@ -30,6 +30,7 @@ namespace Shixu
         bool deskTimeDismissed;
         string deskLastMatchedPhrase = "";
         bool autoHideAtTop = true;
+        EntrySortMode sortMode = EntrySortMode.ByTime;
         bool isDockedTop;
         bool isCollapsed;
         double expandedHeight = DisplayPreference.DefaultDeskHeight;
@@ -59,6 +60,7 @@ namespace Shixu
 
             var pref = this.displayStore.Load();
             autoHideAtTop = pref.DeskAutoHideAtTop;
+            sortMode = pref.SortMode;
             expandedHeight = Math.Max(DisplayPreference.MinDeskHeight, Math.Min(pref.DeskHeight, MaxHeight));
             ApplyGeometry(pref);
             Topmost = pref.DeskPin;
@@ -135,6 +137,7 @@ namespace Shixu
             try
             {
                 autoHideAtTop = pref.DeskAutoHideAtTop;
+                sortMode = pref.SortMode;
                 if (!autoHideAtTop && isCollapsed) ExpandDocked();
                 if (!pref.DeskHasPosition)
                 {
@@ -322,9 +325,9 @@ namespace Shixu
             rows.Children.Clear();
             int scope = Find<ComboBox>("Scope").SelectedIndex;
             bool includeDone = Find<CheckBox>("IncludeDone").IsChecked == true;
-            var entries = agenda.Items.Where(e => (includeDone || !e.Completed) &&
-                (scope == 0 || (scope == 1 ? !e.Unscheduled && e.At.Date == DateTime.Today : e.Unscheduled)))
-                .OrderBy(e => e.Completed).ThenBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title);
+            var filtered = agenda.Items.Where(e => (includeDone || !e.Completed) &&
+                (scope == 0 || (scope == 1 ? !e.Unscheduled && e.At.Date == DateTime.Today : e.Unscheduled)));
+            var entries = new DisplayPreference { SortMode = sortMode }.SortEntries(filtered, true);
 
             foreach (var entry in entries)
             {

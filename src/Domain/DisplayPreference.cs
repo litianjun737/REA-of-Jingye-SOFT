@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace Shixu
 {
@@ -7,6 +9,13 @@ namespace Shixu
         Strikethrough = 0,
         SinkBottom = 1,
         Hide = 2
+    }
+
+    public enum EntrySortMode
+    {
+        ByTime = 0,
+        ByImportance = 1,
+        ByTitle = 2
     }
 
     /// <summary>
@@ -23,6 +32,7 @@ namespace Shixu
         public const double MaxDeskHeight = 920;
 
         public CompletedDisplayMode CompletedEffect { get; set; }
+        public EntrySortMode SortMode { get; set; }
         public bool WeekStartsOnSunday { get; set; }
         public bool MainTopmost { get; set; }
         public bool EmbedOnDesktop { get; set; }
@@ -44,6 +54,7 @@ namespace Shixu
         public DisplayPreference()
         {
             CompletedEffect = CompletedDisplayMode.Strikethrough;
+            SortMode = EntrySortMode.ByTime;
             WeekStartsOnSunday = false;
             MainTopmost = false;
             EmbedOnDesktop = false;
@@ -75,6 +86,8 @@ namespace Shixu
             var copy = Copy();
             if (!Enum.IsDefined(typeof(CompletedDisplayMode), copy.CompletedEffect))
                 copy.CompletedEffect = CompletedDisplayMode.Strikethrough;
+            if (!Enum.IsDefined(typeof(EntrySortMode), copy.SortMode))
+                copy.SortMode = EntrySortMode.ByTime;
             if (Double.IsNaN(copy.DeskTransparency) || Double.IsInfinity(copy.DeskTransparency))
                 copy.DeskTransparency = 18;
             if (copy.DeskTransparency < 0) copy.DeskTransparency = 0;
@@ -128,6 +141,37 @@ namespace Shixu
                 case CompletedDisplayMode.Hide: return "列表中隐藏";
                 default: return "保留划线";
             }
+        }
+
+        public static string DescribeSortMode(EntrySortMode mode)
+        {
+            switch (mode)
+            {
+                case EntrySortMode.ByImportance: return "按重要度";
+                case EntrySortMode.ByTitle: return "按标题";
+                default: return "按时间";
+            }
+        }
+
+        /// <summary>主窗口与桌面浮窗共用的确定性排序规则，消除重复排序逻辑。</summary>
+        public IEnumerable<Entry> SortEntries(IEnumerable<Entry> entries, bool sinkCompleted)
+        {
+            if (entries == null) return new Entry[0];
+            if (SortMode == EntrySortMode.ByImportance)
+            {
+                return sinkCompleted
+                    ? entries.OrderBy(e => e.Completed).ThenBy(e => !e.Important).ThenBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
+                    : entries.OrderBy(e => !e.Important).ThenBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase);
+            }
+            if (SortMode == EntrySortMode.ByTitle)
+            {
+                return sinkCompleted
+                    ? entries.OrderBy(e => e.Completed).ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Unscheduled).ThenBy(e => e.At)
+                    : entries.OrderBy(e => e.Title, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Unscheduled).ThenBy(e => e.At);
+            }
+            return sinkCompleted
+                ? entries.OrderBy(e => e.Completed).ThenBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
+                : entries.OrderBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase);
         }
     }
 

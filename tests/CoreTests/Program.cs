@@ -479,10 +479,24 @@ class CoreTests
             "XmlPolicyStore persists and reloads reminder policy");
 
         var dispStore = new XmlDisplayPreferenceStore(Path.Combine(dir, "display.xml"));
+        rawPref.SortMode = EntrySortMode.ByImportance;
         dispStore.Save(rawPref);
         var loadedDisp = dispStore.Load();
-        Check(loadedDisp.EmbedOnDesktop && Math.Abs(loadedDisp.DeskTransparency - 65) < 0.001,
-            "XmlDisplayPreferenceStore persists and reloads display preferences");
+        Check(loadedDisp.EmbedOnDesktop && Math.Abs(loadedDisp.DeskTransparency - 65) < 0.001
+            && loadedDisp.SortMode == EntrySortMode.ByImportance,
+            "XmlDisplayPreferenceStore persists and reloads display preferences including SortMode");
+
+        // 6. EntrySortMode deterministic ordering (ByTime / ByImportance / ByTitle)
+        var sortEntries = new[]
+        {
+            new Entry { Id = "s-b", Title = "B任务", At = anchor.AddHours(1), Important = false },
+            new Entry { Id = "s-a", Title = "A任务", At = anchor.AddHours(3), Important = false },
+            new Entry { Id = "s-imp", Title = "Z重要任务", At = anchor.AddHours(2), Important = true }
+        };
+        Check(new DisplayPreference { SortMode = EntrySortMode.ByTime }.SortEntries(sortEntries, false).Select(e => e.Id).SequenceEqual(new[] { "s-b", "s-imp", "s-a" })
+            && new DisplayPreference { SortMode = EntrySortMode.ByImportance }.SortEntries(sortEntries, false).Select(e => e.Id).SequenceEqual(new[] { "s-imp", "s-b", "s-a" })
+            && new DisplayPreference { SortMode = EntrySortMode.ByTitle }.SortEntries(sortEntries, false).Select(e => e.Id).SequenceEqual(new[] { "s-a", "s-b", "s-imp" }),
+            "DisplayPreference.SortEntries orders consistently across ByTime, ByImportance, and ByTitle");
     }
 
     static void VerifyLunarAndValidation()

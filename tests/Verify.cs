@@ -548,6 +548,35 @@ class Verify
         Check(rows.Children.Count == 1,
             "DoneView still displays completed items even when day view hides them");
 
+        // 3b. 排序模式（按时间 / 按重要度 / 按标题）主窗切换、持久化与浮窗联动
+        var sortAgenda = new Agenda(new InMemoryAgendaStore());
+        var sEarly = sortAgenda.Save(null, "B早间常规", d0.AddHours(9), false, false, null, "工作", false, "");
+        var sImp = sortAgenda.Save(null, "Z晚间重要", d0.AddHours(19), true, false, null, "工作", true, "coral");
+        var sAlpha = sortAgenda.Save(null, "A午间跟进", d0.AddHours(12), false, false, null, "工作", false, "");
+        var sortPrefPath = Path.Combine(root, "sort-pref.xml");
+        var sortStore = new XmlDisplayPreferenceStore(sortPrefPath);
+        var sortWin = new Planner(sortAgenda, null, sortStore);
+        var sortPage = sortWin.Page;
+        sortWin.Content = null;
+        var sortRows = (StackPanel)sortPage.FindName("Rows");
+        var sortBox = (ComboBox)sortPage.FindName("SortModeFilter");
+        Check(FindFirstCheckBoxTag(sortRows.Children[0]) == sEarly,
+            "SortModeFilter defaults to chronological ByTime order");
+
+        sortBox.SelectedIndex = (int)EntrySortMode.ByImportance;
+        Check(FindFirstCheckBoxTag(sortRows.Children[0]) == sImp
+            && new XmlDisplayPreferenceStore(sortPrefPath).Load().SortMode == EntrySortMode.ByImportance,
+            "SortModeFilter ByImportance promotes important entry first and persists preference");
+
+        var sortDesk = new DeskList(sortAgenda, delegate { }, sortStore);
+        var sortDeskRows = (StackPanel)sortDesk.Page.FindName("DeskRows");
+        Check((string)((CheckBox)sortDeskRows.Children[0]).Tag == sImp,
+            "DeskList honors persisted ByImportance sort mode");
+
+        sortBox.SelectedIndex = (int)EntrySortMode.ByTitle;
+        Check(FindFirstCheckBoxTag(sortRows.Children[0]) == sAlpha,
+            "SortModeFilter ByTitle sorts entries alphabetically");
+
         // 4. DeskList 偏好持久化与重建恢复
         var deskPrefPath = Path.Combine(root, "desk-pref.xml");
         var deskStore = new XmlDisplayPreferenceStore(deskPrefPath);

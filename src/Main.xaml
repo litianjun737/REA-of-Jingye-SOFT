@@ -85,7 +85,12 @@
     <DockPanel Grid.Row="3" Margin="0,14,0,8">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
         <ComboBox Name="CategoryFilter" MinWidth="92" Height="28" Margin="0,0,8,0" VerticalContentAlignment="Center" AutomationProperties.Name="按分类筛选"/>
-        <TextBox Name="SearchInput" Width="156" Height="28" Padding="8,4" Margin="0,0,12,0" BorderBrush="#D2D7E0" Background="White" VerticalContentAlignment="Center" ToolTip="搜索日程名称或分类" AutomationProperties.Name="搜索日程"/>
+        <ComboBox Name="SortModeFilter" MinWidth="84" Height="28" SelectedIndex="0" Margin="0,0,8,0" VerticalContentAlignment="Center" ToolTip="切换列表排序方式" AutomationProperties.Name="排序方式">
+          <ComboBoxItem Content="按时间"/>
+          <ComboBoxItem Content="按重要度"/>
+          <ComboBoxItem Content="按标题"/>
+        </ComboBox>
+        <TextBox Name="SearchInput" Width="148" Height="28" Padding="8,4" Margin="0,0,12,0" BorderBrush="#D2D7E0" Background="White" VerticalContentAlignment="Center" ToolTip="搜索日程名称或分类" AutomationProperties.Name="搜索日程"/>
         <TextBlock Name="Count" Foreground="#6E6E73" FontSize="12" VerticalAlignment="Center"/>
       </StackPanel>
       <TextBlock Name="ListTitle" FontSize="16" FontWeight="SemiBold" Foreground="#1D1D1F" VerticalAlignment="Center"/>

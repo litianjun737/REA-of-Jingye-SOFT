@@ -136,6 +136,18 @@ namespace Shixu
                 selectedCategory = filter.SelectedIndex <= 0 ? "" : Convert.ToString(filter.SelectedItem);
                 Paint(false);
             };
+            Find<ComboBox>("SortModeFilter").SelectionChanged += delegate
+            {
+                if (updatingFilter) return;
+                var sortBox = Find<ComboBox>("SortModeFilter");
+                var nextMode = (EntrySortMode)Math.Max(0, sortBox.SelectedIndex);
+                if (nextMode == displayPref.SortMode) return;
+                displayPref.SortMode = nextMode;
+                displayPref = displayPref.Normalize();
+                try { displayStore.Save(displayPref); } catch { }
+                if (desk != null) desk.ApplyPreference(displayPref);
+                Paint(false);
+            };
             Find<TextBox>("SearchInput").TextChanged += delegate
             {
                 searchQuery = Find<TextBox>("SearchInput").Text ?? "";
@@ -244,6 +256,11 @@ namespace Shixu
             Find<StackPanel>("WeekPanel").Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
             Find<Border>("QuickBar").Visibility = (view == "done" || timelineMode) ? Visibility.Collapsed : Visibility.Visible;
             Find<Border>("TimelineFilterBar").Visibility = timelineMode ? Visibility.Visible : Visibility.Collapsed;
+            var sortFilter = Find<ComboBox>("SortModeFilter");
+            sortFilter.Visibility = timelineMode ? Visibility.Collapsed : Visibility.Visible;
+            updatingFilter = true;
+            try { sortFilter.SelectedIndex = (int)displayPref.SortMode; }
+            finally { updatingFilter = false; }
             StyleNavButton("DayView", daily);
             StyleNavButton("PendingView", view == "pending");
             StyleNavButton("DoneView", view == "done");
@@ -265,9 +282,7 @@ namespace Shixu
             bool sinkDoneInDay = daily && displayPref.CompletedEffect == CompletedDisplayMode.SinkBottom;
             var matchedEntries = filteredEntries
                 .Where(e => daily ? (!e.Unscheduled && e.At.Date == day && (!hideDoneInDay || !e.Completed)) : e.Completed == (view == "done"));
-            var shownEntries = (sinkDoneInDay
-                ? matchedEntries.OrderBy(e => e.Completed).ThenBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title)
-                : matchedEntries.OrderBy(e => e.Unscheduled).ThenBy(e => e.At).ThenBy(e => e.Title)).ToList();
+            var shownEntries = displayPref.SortEntries(matchedEntries, sinkDoneInDay).ToList();
             var shownHistory = (view == "pending" || hideDoneInDay)
                 ? new List<CompletionRecord>()
                 : allCompletions
