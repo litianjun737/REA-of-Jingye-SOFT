@@ -563,11 +563,17 @@ class Verify
         persistedDesk.DeskHasPosition = true;
         persistedDesk.DeskLeft = 180;
         persistedDesk.DeskTop = 120;
+        persistedDesk.DeskWidth = 360;
+        persistedDesk.DeskHeight = 440;
         deskStore.Save(persistedDesk);
         var desk2 = new DeskList(prefAgenda, delegate { }, new XmlDisplayPreferenceStore(deskPrefPath));
+        var area = SystemParameters.WorkArea;
+        double expectedLeft = Math.Max(area.Left, Math.Min(180, area.Right - desk2.Width));
+        double expectedTop = Math.Max(area.Top, Math.Min(120, area.Bottom - desk2.Height));
         Check(Math.Abs(((Slider)desk2.Page.FindName("Transparency")).Value - 40) < 0.001
             && !desk2.Topmost
-            && Math.Abs(desk2.Left - 180) < 1.0 && Math.Abs(desk2.Top - 120) < 1.0,
+            && Math.Abs(desk2.Height - 440) < 1.0
+            && Math.Abs(desk2.Left - expectedLeft) < 1.0 && Math.Abs(desk2.Top - expectedTop) < 1.0,
             "DeskList restores persisted transparency, pin state, and window position");
 
         // 5. DisplaySettings.xaml 控件验收与离屏截图

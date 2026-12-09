@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
@@ -14,6 +15,7 @@ namespace Shixu
 
         public static IEnumerable<Candidate> Extract(string text)
         {
+            if (String.IsNullOrEmpty(text)) yield break;
             foreach (var line in Regex.Split(text, @"\r\n|\n|\r"))
             {
                 var value = Regex.Replace(line.Trim(), @"^(?:[-*]\s+|•\s*|\d+[.)]\s+|\d+、\s*)", "");

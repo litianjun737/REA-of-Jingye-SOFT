@@ -363,11 +363,12 @@ class CoreTests
                 "ExportJson produces valid escaped UTF-8 JSON");
         }
 
-        // Idempotent MergeFrom & Migrate
+        // Idempotent MergeFrom & Migrate (includes Entries + Completions + Timeline)
         var targetStore = new InMemoryAgendaStore();
+        int expectedMerge = snapshot.Entries.Count + snapshot.Completions.Count + snapshot.Timeline.Count;
         int firstMerge = AgendaTransfer.Migrate(new XmlAgendaStore(xmlIn), targetStore);
         int secondMerge = AgendaTransfer.Migrate(new XmlAgendaStore(xmlIn), targetStore);
-        Check(firstMerge == 3 && secondMerge == 0, "AgendaTransfer.Migrate and MergeFrom are idempotent");
+        Check(firstMerge == expectedMerge && secondMerge == 0, "AgendaTransfer.Migrate and MergeFrom are idempotent");
 
         // End-to-end XML -> SQLite -> XML round-trip via tools/migrate-xml-sqlite.mjs
         var toolPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "tools", "migrate-xml-sqlite.mjs"));
