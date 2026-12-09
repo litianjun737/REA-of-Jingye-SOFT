@@ -6,8 +6,24 @@
 ## 前置准备
 
 - 确认敬业签已登录**可写入测试账号**（非日常工作账号）。
-- 若需同步核对三份 `.jyq` 候选文件元数据，在每个实验前后分别运行一次本地只读取样脚本（如 `research/Measure-JyqData.ps1`），仅记录「文件名 / 字节数 / 修改时间 / SHA256 哈希」。
-- 记录前先静置 60 秒做两次基线取样（快照 `S0`、`S1`），确认无后台静默改动。
+- 仓库已提供只读脱敏元数据取样与差分脚本 [research/Measure-JyqData.ps1](../research/Measure-JyqData.ps1)（只读打开不锁文件，自动遮蔽账号 UID、用户目录名与凭证类文件，仅输出脱敏路径、字节数、修改时间、文件头分类与 SHA256 哈希）：
+
+```powershell
+# 采集快照（将 S2 依次替换为 S3 / S4）
+powershell -ExecutionPolicy Bypass -File .\research\Measure-JyqData.ps1 -Label S2 -OutFile "$env:TEMP\jyq-S2.json"
+
+# 对比两次快照差异（直接输出可贴入本清单的 Markdown 差分表）
+powershell -ExecutionPolicy Bypass -File .\research\Measure-JyqData.ps1 -CompareBefore "$env:TEMP\jyq-S1.json" -CompareAfter "$env:TEMP\jyq-S2.json"
+```
+
+### 已完成的静置基线取样（2026-12-09 本机只读实测，脱敏）
+
+- 取样时间：`S0 = 2026-12-09T08:36:08Z`、`S1 = 2026-12-09T08:37:43Z`（静置间隔 95 秒，客户端后台静置未操作）。
+- 候选文件清单（共 3 份，均位于 `%AppData%/jingyeqian/data/`，字节数均为 4,096 B 整数倍，文件头均为非明文 `Opaque/CustomBinary`）：
+  - `data/<uid>_3.0.0.jyq`：86,016 B（84 KiB，21×4 KiB）
+  - `data/<uid>_local_3.0.0.jyq`：49,152 B（48 KiB，12×4 KiB）
+  - `data/sysConfig_2.2.0.jyq`：24,576 B（24 KiB，6×4 KiB）
+- **差分结论（`S0 -> S1`）**：3 份候选文件全部 `UNCHANGED`（`0 B` 变化，SHA256 完全一致），确认静置期无后台静默写入干扰，可用于后续受控操作差分（实验 1–4 需用户在测试账号下人工点按触发）。
 
 ---
 

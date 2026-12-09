@@ -1,40 +1,42 @@
 # Handoff：当前任务交接
 
-**状态日期 2026-12-09（第七轮迭代 · 全栈运行时落地、Planner 高内聚拆解、备份导入合并与全量三套件 247/247 通过）。** 本轮完成四项关键推进：① **本机全套验证环境落地**：安装用户级 `.NET 10.0.405 SDK` 与 `Node.js v26.14.0 LTS`（含内置 `node:sqlite`）并写入用户 `PATH`，在本机一次性跑通全部 3 套自动化测试，期间定位并修复 3 处实机缺陷（`TodoExtractor` 空值异常、150% DPI 屏幕下 `DeskList` 位置断言、以及 `CoreTests` 合并计数，已于 `a801140` 推送）；② **`Planner.cs` 高内聚低耦合拆解**：将膨胀至 1133 行的 [Planner.cs](src/Presentation/Planner.cs) 拆解为 514 行轻协调器 + 三个独立职责模块：[AgendaRowBuilder.cs](src/Presentation/AgendaRowBuilder.cs)（日程/历史/时间轴行视图工厂）、[QuickCaptureController.cs](src/Presentation/QuickCaptureController.cs)（内联自然语言快录与预设微面板）、[BackupController.cs](src/Presentation/BackupController.cs)（Markdown/JSON/XML 导出与**新增幂等 XML「导入合并」**）；③ **UI 与解析细节打磨**：优化 [Main.xaml](src/Main.xaml) 侧边栏紧凑排版（消除 625px 矮窗下的多余滚动条）并接入「导入合并」按钮；扩展 [NaturalTimeParser.cs](src/Capture/NaturalTimeParser.cs) 支持 `重要：` / `重要:` 前缀；④ **跨语言全量追平**：升级 [tools/migrate-xml-sqlite.mjs](tools/migrate-xml-sqlite.mjs) 支持 `Timeline`（`timeline_events` 表）XML↔SQLite 100% 无损往返，扩展 [research/verify-model.mjs](research/verify-model.mjs)（18 项）与 [tests/CoreTests/Program.cs](tests/CoreTests/Program.cs)（92 项）覆盖 `Snooze`、`ReminderPolicy`、`HolidayCalendar`、`TimelineEvent`、`NaturalTimeParser` 与 `DisplayPreference`。
+**状态日期 2026-12-09（第八轮迭代 · GitHub Actions CI 全绿、待办多维排序落地、只读基线取样工具与静置验证完成）。** 在第七轮 247 项本地全绿基础上，按「1 → 2 → 3」顺序逐项跑通并经云端 CI 验证：① **阶段 1（GitHub Actions CI）**：新增 [.github/workflows/ci.yml](.github/workflows/ci.yml) 在 `windows-latest` 自动运行 SQLite 概念模型 + .NET 10 CoreTests（含 XML↔SQLite 往返）+ Windows WPF 构建与验收，并上传 9 张离屏预览图作为 Artifact，首个 Run `48219625198` 一次性全绿通过；② **阶段 2（待办排序模式）**：在 [DisplayPreference.cs](src/Domain/DisplayPreference.cs) 新增 `EntrySortMode`（`ByTime` / `ByImportance` / `ByTitle`）与统一纯函数 `SortEntries`，在 [Main.xaml](src/Main.xaml)、[Planner.cs](src/Presentation/Planner.cs) 与 [DeskList.cs](src/Presentation/DeskList.cs) 打通排序切换、持久化与主窗/浮窗联动，全套验证扩充至 **252 / 252 PASS** 且云端 Run `48261766114` 全绿；③ **阶段 3（只读基线校准准备）**：严守 [AGENTS.md](AGENTS.md) 后台工作红线（不接管键鼠、不向当前账号写入实验数据），落地只读脱敏取样与差分脚本 [research/Measure-JyqData.ps1](research/Measure-JyqData.ps1)，在本机完成 95 秒静置基线 `S0 → S1` 实测（3 份 4 KiB 页对齐 `.jyq` 文件 `0 B` 变化、SHA256 完全一致），并回填至 [docs/orig-3.4.2.1-experiment-checklist.md](docs/orig-3.4.2.1-experiment-checklist.md)。
 
-## 分支决策记录
+## 分支与 CI 状态
 
-- 已完成 `main` 与原 `feat/core-audit-and-recurrence`（PR #2）的融合并删除远端 `feat/core-audit-and-recurrence`；当前唯一主干为 `main`。
-- `origin/shixu-wpf-source` 为早期已合入的 PR #1 历史分支。
+- 唯一活跃主干：`main`（与 `origin/main` 同步）。
+- GitHub Actions CI：[.github/workflows/ci.yml](.github/workflows/ci.yml) 已在 `main` 连续实跑通过（Run `48219625198`、`48261766114`）。
 
-## 当前交付与验证结果（2026-12-09 本机实测）
+## 当前交付与验证结果（2026-12-09 本机 + CI 双重实测）
 
-| 工作项 | 本机实测命令与结果 | 待验证 / 后续 |
+| 工作项 | 实测命令与结果 | 待验证 / 后续 |
 | --- | --- | --- |
-| Windows WPF 原型与验收 | `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Verify`：**137 / 137 PASS**，构建 `dist/Shixu.exe` 并目视验收 9 张离屏预览图（含 625px 矮窗无多余侧栏滚动条）。 | 多显示器拖拽、系统托盘实机交互、`Win+D` 嵌入桌面手感与声音听感待人工体验。 |
-| 跨平台核心层测试（.NET 10 SDK） | `dotnet run --project tests/CoreTests/CoreTests.csproj`：**92 / 92 PASS**（锁定 C# 5.0 语法，含 `Entries + Completions + Timeline` 完整 XML↔SQLite 真机往返校验）。 | 无阻塞，可直接接入 GitHub Actions CI。 |
-| 概念数据模型（Node.js 26 + SQLite） | `node research/verify-model.mjs`：**18 / 18 PASS**（覆盖分类隔离、浮窗共享 ID、投递去重、单次覆写、团队 `Any`/`All`、延时 `Snooze` 保留 `base_at`、节假日免打扰与时间轴清理保护）。 | 与原版 `.jyq` 物理存储字段映射仍待受控实测。 |
-| 竞品分析与架构规范 | [docs/COMPETITOR_ANALYSIS_3.4.2.1.md](docs/COMPETITOR_ANALYSIS_3.4.2.1.md)（脱敏 12 模块/六大边界）与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 已同步最新分层模块。 | 改期提醒次数、离线补发与浮窗写回待按 [docs/orig-3.4.2.1-experiment-checklist.md](docs/orig-3.4.2.1-experiment-checklist.md) 补齐黑盒记录。 |
+| Windows WPF 原型与验收 | `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Verify`：**141 / 141 PASS**（新增排序模式主窗/浮窗/持久化回归用例与 `BackupController` 幂等导入合并用例；目视验收 9 张离屏预览图）。 | 多显示器拖拽、系统托盘实机交互、`Win+D` 嵌入桌面手感与声音听感待人工体验。 |
+| 跨平台核心层测试（.NET 10 SDK） | `dotnet run --project tests/CoreTests/CoreTests.csproj`：**93 / 93 PASS**（锁定 C# 5.0 语法，含 `Entries + Completions + Timeline` 全量 XML↔SQLite 往返与 `SortEntries` 校验）。 | 已接入 GitHub Actions CI 自动执行。 |
+| 概念数据模型（Node.js 24/26 + SQLite） | `node research/verify-model.mjs`：**18 / 18 PASS**（覆盖分类、浮窗、投递去重、覆写、团队 `Any`/`All`、延时 `Snooze`、节假日免打扰与时间轴保护）。 | 已接入 GitHub Actions CI 自动执行。 |
+| 敬业签 3.4.2.1 只读基线与黑盒清单 | [research/Measure-JyqData.ps1](research/Measure-JyqData.ps1) 已实测完成 `S0 → S1`（95s 静置 `UNCHANGED`，确认 3 份 4 KiB 页对齐非明文文件分域存储）。 | 实验 1–4（改期/离线补发/云游勾选/周期推进）涉及向敬业签写入虚构待办，按 [AGENTS.md](AGENTS.md) 需由用户在测试账号下人工点按并运行脚本对比 `S2`–`S4`。 |
 
-## 如何复现（全套 247 项自动化校验）
+## 如何复现（全套 252 项自动化校验）
 
 ```powershell
 # 1. SQLite 概念模型（18 项）
 node research/verify-model.mjs
 
-# 2. 跨平台核心层 + XML<->SQLite 全量往返（92 项）
+# 2. 跨平台核心层 + XML<->SQLite 全量往返（93 项）
 dotnet run --project tests/CoreTests/CoreTests.csproj
 
-# 3. Windows 原生 WPF 构建 + 全量 UI/领域验收 + 9 张离屏快照（137 项）
+# 3. Windows 原生 WPF 构建 + 全量 UI/领域验收 + 9 张离屏快照（141 项）
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Verify
+
+# 4. 敬业签只读脱敏元数据取样与差分
+powershell -ExecutionPolicy Bypass -File .\research\Measure-JyqData.ps1 -Label S0 -OutFile "$env:TEMP\jyq-S0.json"
 ```
 
 ## 下一步建议
 
-1. **受控黑盒实测校准**：在方便时按 [docs/orig-3.4.2.1-experiment-checklist.md](docs/orig-3.4.2.1-experiment-checklist.md) 补齐原版敬业签 3.4.2.1 改期提醒、离线补发与云游浮窗写回记录。
-2. **可选下一阶段演进**：
-   - **配置 GitHub Actions CI**：在 `windows-latest` 自动运行上述三套 247 项校验，防止后续回归；
-   - **分类排序模式与自由排序**：参考竞品待办支持「按时间 / 按重要度 / 按标题」排序切换；
-   - **内置 SQLite 存储实现（`SqliteAgendaStore : IAgendaStore`）**：利用已定型的 `IAgendaStore` 边界与表结构，提供与 XML 平行可切换的原生 SQLite 后端。
+1. **人工完成实验 1–4 回填（约 10 分钟）**：在敬业签测试账号下按 [docs/orig-3.4.2.1-experiment-checklist.md](docs/orig-3.4.2.1-experiment-checklist.md) 依次点按操作，并用 `Measure-JyqData.ps1` 采集 `S2`/`S3`/`S4` 差分表贴回清单，即可闭环原版行为校准。
+2. **可选原型演进方向**：
+   - **内置 SQLite 存储后端（`SqliteAgendaStore : IAgendaStore`）**：与当前 XML 后端平行可切换；
+   - **桌面浮窗快速右键菜单 / 分类过滤**：让「云游」桌面清单也能按指定分类过滤（对齐竞品单分类云游能力）。
 
 阅读顺序见 [项目约定](AGENTS.md)、[决策背景](CONTEXT.md)、[架构规范](docs/ARCHITECTURE.md) 与 [竞品录屏分析](docs/COMPETITOR_ANALYSIS_3.4.2.1.md)。
